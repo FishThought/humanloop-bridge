@@ -2,16 +2,166 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
-from typing import Any
+from typing import Any, Optional
 
 from store import BridgeStore, utc_now
 
 ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
+_WIN_ENV_RE = re.compile(r"%([^%]+)%")
+_SCAN_SKIP_DIRS = {
+    ".git",
+    "node_modules",
+    "Cache",
+    "Code Cache",
+    "GPUCache",
+    "Crashpad",
+    "DawnCache",
+    "blob_storage",
+    "__pycache__",
+}
+
+
+def expand_user_path(raw: Path | str) -> Path:
+    """Expand surrounding quotes, Windows %VAR%, POSIX $VAR, and ~ into a resolved Path."""
+    text = str(raw).strip()
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in ('"', "'"):
+        text = text[1:-1].strip()
+
+    env_upper = {k.upper(): v for k, v in os.environ.items()}
+    home_str = str(Path.home())
+
+    def _replace_win_env(match: re.Match[str]) -> str:
+        key = match.group(1)
+        upper = key.upper()
+        if upper in env_upper:
+            return env_upper[upper]
+        if upper in ("USERPROFILE", "HOME"):
+            return home_str
+        return match.group(0)
+
+    text = _WIN_ENV_RE.sub(_replace_win_env, text)
+    text = os.path.expandvars(text)
+    text = os.path.expanduser(text)
+    return Path(text).resolve()
+
+
+def _default_dsh_scan_roots(extra_roots: Optional[list[Path | str]] = None) -> list[Path]:
+    candidates: list[Path] = []
+    if extra_roots:
+        for item in extra_roots:
+            if item:
+                candidates.append(expand_user_path(item))
+
+    env_roots = os.environ.get("HLB_DSH_LOG_ROOTS", "").strip()
+    if env_roots:
+        for part in env_roots.split(os.pathsep):
+            if part.strip():
+                candidates.append(expand_user_path(part))
+
+    dsh_home = os.environ.get("DSH_HOME", "").strip()
+    if dsh_home:
+        dh = expand_user_path(dsh_home)
+        candidates.append(dh / "sessions")
+        candidates.append(dh)
+
+    home = Path.home()
+    candidates.extend([
+        home / ".dsh" / "sessions",
+        home / ".dsh",
+        home / ".local" / "share" / "dsh",
+        home / ".config" / "dsh",
+    ])
+
+    for env_key in ("APPDATA", "LOCALAPPDATA", "XDG_DATA_HOME", "XDG_CONFIG_HOME"):
+        val = os.environ.get(env_key, "").strip()
+        if not val:
+            continue
+        base = expand_user_path(val)
+        for sub in ("dsh", "DeepSeek Harness", "deepseek-harness", "DeepSeek"):
+            candidates.append(base / sub)
+
+    seen: set[str] = set()
+    existing: list[Path] = []
+    for c in candidates:
+        try:
+            real = c.resolve()
+        except OSError:
+            continue
+        key = str(real).lower() if os.name == "nt" else str(real)
+        if key in seen:
+            continue
+        if real.is_dir():
+            seen.add(key)
+            existing.append(real)
+    return existing
+
+
+def discover_dsh_logs(
+    *,
+    limit: int = 20,
+    extra_roots: Optional[list[Path | str]] = None,
+    max_depth: int = 6,
+) -> dict[str, Any]:
+    """Scan local dsh directories for session.jsonl.zstd / .jsonl logs sorted by mtime desc."""
+    roots = _default_dsh_scan_roots(extra_roots)
+    found: dict[str, dict[str, Any]] = {}
+
+    for root in roots:
+        root_depth = len(root.parts)
+        for dirpath, dirnames, filenames in os.walk(root, topdown=True, followlinks=False):
+            cur = Path(dirpath)
+            depth = len(cur.parts) - root_depth
+            if depth >= max_depth:
+                dirnames[:] = []
+            else:
+                dirnames[:] = [d for d in dirnames if d not in _SCAN_SKIP_DIRS]
+
+            for fname in filenames:
+                low = fname.lower()
+                is_match = (
+                    low.endswith(".jsonl.zstd")
+                    or low.endswith(".jsonl.zst")
+                    or low == "session.jsonl"
+                )
+                if not is_match:
+                    continue
+                fpath = cur / fname
+                try:
+                    real = fpath.resolve()
+                    st = real.stat()
+                except OSError:
+                    continue
+                if not real.is_file():
+                    continue
+                key = str(real).lower() if os.name == "nt" else str(real)
+                if key in found:
+                    continue
+                mtime_iso = datetime.fromtimestamp(st.st_mtime, tz=timezone.utc).strftime(
+                    "%Y-%m-%d %H:%M:%S UTC"
+                )
+                found[key] = {
+                    "path": str(real),
+                    "filename": real.name,
+                    "parent": real.parent.name,
+                    "size": st.st_size,
+                    "mtime_ns": st.st_mtime_ns,
+                    "mtime_iso": mtime_iso,
+                }
+
+    ordered = sorted(found.values(), key=lambda x: int(x["mtime_ns"]), reverse=True)
+    capped = ordered[: max(1, min(int(limit), 100))]
+    return {
+        "logs": capped,
+        "total_found": len(ordered),
+        "searched_roots": [str(r) for r in roots],
+    }
 
 
 def count_zstd_frames(path: Path | str) -> int:
@@ -33,7 +183,7 @@ def read_dsh_log_lines(path: Path | str) -> list[str]:
 
     Uses streaming `zstd -dc --stdout` so concatenated frames are decoded in full without truncation.
     """
-    p = Path(path).resolve()
+    p = expand_user_path(path)
     if not p.is_file():
         raise FileNotFoundError(f"dsh log not found: {p}")
 
@@ -141,7 +291,7 @@ def sync_dsh_log(store: BridgeStore, sid: str, log_path: Path | str) -> dict[str
     Short-circuits on unchanged (size, mtime_ns), decodes OUTSIDE store.lock, and detects
     truncation/line-count regression explicitly instead of silently swallowing lines.
     """
-    p = Path(log_path).resolve()
+    p = expand_user_path(log_path)
     if not p.is_file():
         raise FileNotFoundError(f"dsh log not found: {p}")
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import shutil
 import socket
@@ -98,6 +99,64 @@ console.log('PLUGIN_SMOKE_OK');
         proc = subprocess.run([node, "--input-type=module", "-e", script], capture_output=True, text=True, timeout=15)
         self.assertEqual(proc.returncode, 0, msg=proc.stderr + proc.stdout)
         self.assertIn("PLUGIN_SMOKE_OK", proc.stdout)
+
+    def test_api_discover_logs_and_init_dsh_hooks(self) -> None:
+        token = self.srv.app.auth_token
+        assert token is not None
+        headers = {"X-HLB-Token": token, "Content-Type": "application/json"}
+
+        proj = self.base / "demo-proj"
+        proj.mkdir()
+
+        def req(method: str, path: str, body=None):
+            data = json.dumps(body).encode("utf-8") if body is not None else None
+            r = urllib.request.Request(self.srv.base_url + path, data=data, headers=headers, method=method)
+            with urllib.request.urlopen(r, timeout=5) as resp:
+                return resp.status, json.loads(resp.read().decode("utf-8"))
+
+        # Runtime info
+        st, rt = req("GET", "/api/runtime-info")
+        self.assertEqual(st, 200)
+        self.assertEqual(rt["server_url"], self.srv.base_url)
+        self.assertTrue(Path(rt["plugin_dir"]).is_dir())
+
+        # Create session bound to demo-proj and invoke one-click init-dsh-hooks
+        st, created = req("POST", "/api/sessions", {"workspace_dir": str(proj), "title": "ui-init-test"})
+        self.assertEqual(st, 201)
+        sid = created["session"]["session_id"]
+
+        st, init_res = req("POST", f"/api/sessions/{sid}/init-dsh-hooks", {})
+        self.assertEqual(st, 200)
+        self.assertTrue(Path(init_res["hooks_json"]).is_file())
+        self.assertTrue(Path(init_res["cordis_hooks_only_yml"]).is_file())
+        self.assertIn("hooks-humanloop", init_res["hooks_only_yaml"])
+        self.assertNotIn("mcp-humanloop", init_res["hooks_only_yaml"])
+        self.assertIn("cordis-hooks-only.patch.yml", init_res["dsh_merge_prompt"])
+
+        # Discover & auto-latest import using HLB_DSH_LOG_ROOTS
+        dsh_root = self.base / "fake-dsh"
+        log_file = dsh_root / "sessions" / "s1" / "session.jsonl"
+        log_file.parent.mkdir(parents=True)
+        log_file.write_text(
+            json.dumps({"seq": 1, "type": "turn/start", "data": {"turn": 1}}) + "\n"
+            + json.dumps({"seq": 2, "type": "assistant/message", "data": {"content": "hello"}}) + "\n",
+            encoding="utf-8",
+        )
+        old_roots = os.environ.get("HLB_DSH_LOG_ROOTS")
+        os.environ["HLB_DSH_LOG_ROOTS"] = str(dsh_root)
+        try:
+            st, disc = req("GET", "/api/dsh/logs?limit=5")
+            self.assertEqual(st, 200)
+            self.assertTrue(any(item["path"] == str(log_file.resolve()) for item in disc["logs"]))
+
+            st, imp = req("POST", f"/api/sessions/{sid}/import-dsh-log", {"auto_latest": True})
+            self.assertEqual(st, 200)
+            self.assertEqual(imp["imported_count"], 2)
+        finally:
+            if old_roots is None:
+                os.environ.pop("HLB_DSH_LOG_ROOTS", None)
+            else:
+                os.environ["HLB_DSH_LOG_ROOTS"] = old_roots
 
 
 if __name__ == "__main__":

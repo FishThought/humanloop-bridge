@@ -8,12 +8,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import sys
 import threading
 from typing import Any, Optional
 import urllib.parse
 
 from brancher import create_branch
-from dsh_log_parser import sync_dsh_log
+from cli import init_dsh_project
+from dsh_log_parser import discover_dsh_logs, sync_dsh_log
 from mcp_protocol import McpHandler
 from store import BridgeStore
 
@@ -49,6 +51,7 @@ class BridgeApp:
         self.auth_enabled = auth_enabled
         self.auth_token = self.store.ensure_auth_token(auth_token) if auth_enabled else None
         self.mcp = McpHandler(self.store, keepalive_interval=keepalive_interval)
+        self.server_url = "http://127.0.0.1:8766"
 
     def check_auth(self, headers: Any, query: dict[str, list[str]]) -> bool:
         if not self.auth_enabled or not self.auth_token:
@@ -176,6 +179,19 @@ def _make_handler(app: BridgeApp) -> type[BaseHTTPRequestHandler]:
 
             parts = [p for p in path.strip("/").split("/") if p]
             try:
+                if parts == ["api", "runtime-info"]:
+                    self._send_json(200, {
+                        "plugin_dir": str(Path(__file__).resolve().parent),
+                        "python_executable": sys.executable,
+                        "server_url": app.server_url,
+                        "data_dir": str(app.store.data_dir),
+                        "auth_enabled": app.auth_enabled,
+                    })
+                    return
+                if parts == ["api", "dsh", "logs"]:
+                    limit = int((query.get("limit") or ["20"])[0])
+                    self._send_json(200, discover_dsh_logs(limit=limit))
+                    return
                 if parts == ["api", "sessions"]:
                     self._send_json(200, {"sessions": app.store.list_sessions()})
                     return
@@ -337,10 +353,38 @@ def _make_handler(app: BridgeApp) -> type[BaseHTTPRequestHandler]:
 
                 if len(parts) == 4 and parts[:2] == ["api", "sessions"] and parts[3] == "import-dsh-log":
                     sid = parts[2]
-                    log_path = body.get("path") or app.store.get_session(sid).get("transcript_path")
+                    log_path = (body.get("path") or "").strip() or app.store.get_session(sid).get("transcript_path")
+                    if not log_path and body.get("auto_latest"):
+                        disc = discover_dsh_logs(limit=1)
+                        if disc["logs"]:
+                            log_path = disc["logs"][0]["path"]
                     if not log_path:
-                        raise ValueError("log path is required")
+                        raise ValueError("log path is required (or use 扫描日志 to select a discovered file)")
                     res = sync_dsh_log(app.store, sid, log_path)
+                    self._send_json(200, res)
+                    return
+
+                if len(parts) == 4 and parts[:2] == ["api", "sessions"] and parts[3] == "init-dsh-hooks":
+                    sid = parts[2]
+                    meta = app.store.get_session(sid)
+                    project_dir = (body.get("project_dir") or "").strip() or meta.get("workspace_dir")
+                    if not project_dir:
+                        raise ValueError("project_dir is required (session has no bound workspace_dir)")
+                    server_url = (body.get("server") or "").strip() or app.server_url
+                    no_auth = (
+                        bool(body["no_auth"])
+                        if "no_auth" in body and body["no_auth"] is not None
+                        else (not app.auth_enabled)
+                    )
+                    res = init_dsh_project(
+                        project_dir,
+                        data_dir=app.store.data_dir,
+                        server_url=server_url,
+                        transport=str(body.get("transport") or "streamable-http"),
+                        no_auth=no_auth,
+                        fail_closed=bool(body.get("fail_closed", False)),
+                        token=app.auth_token,
+                    )
                     self._send_json(200, res)
                     return
 
@@ -434,6 +478,7 @@ class BridgeServer:
         )
         self.httpd = _BridgeThreadingHTTPServer((host, port), _make_handler(self.app))
         self.host, self.port = self.httpd.server_address[0], int(self.httpd.server_address[1])
+        self.app.server_url = self.base_url
         self._thread: Optional[threading.Thread] = None
 
     @property

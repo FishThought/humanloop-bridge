@@ -28,15 +28,17 @@ dsh plugin --profile web add "https://gitee.com/fishc_124/humanloop-bridge.git"
 
 ### 可选：为项目启用 `Pre/PostToolUse` 硬拦截与实时工具轨迹
 
-在目标项目生成 `.humanloop/hooks.json` 与配置片段：
-
-```bash
-python3 /path/to/humanloop-bridge/cli.py init-dsh --project /path/to/your/project --no-auth
-```
-
-将生成的 `hooks-humanloop` 块加入对应 profile 的 `cordis.patch.yml` 并重启 `dsh`，即可启用：
-- `PostToolUse` 实时工具轨迹采集；
-- `PreToolUse` `exit(2)` 防逃逸硬锁（暂停期间或手动下断点时自动拦停其他工具）。
+- **推荐方式（Web UI 一键生成，免找路径）**：
+  1. 在 `http://127.0.0.1:8766` 选中目标会话，点击右上角 **「⚙ 生成 Hook 配置」** → **「一键生成」**；
+  2. 服务端自动使用当前运行的插件路径与 Python 解释器在项目目录写出 `.humanloop/hooks.json` 与仅含 Hook 的 `.humanloop/cordis-hooks-only.patch.yml`（不重复添加 MCP）；
+  3. 点击 **「复制指令」** 直接发给 `dsh` 自动合并进当前 profile，或手动复制 YAML 片段，重启 `dsh` 即可启用：
+     - `PostToolUse` 实时工具轨迹采集；
+     - `PreToolUse` `exit(2)` 防逃逸硬锁（暂停期间或手动下断点时自动拦停其他工具）。
+- **行为轨迹日志导入**：切到 Web UI **「行为轨迹」** Tab，点击 **「扫描日志」** 自动发现本机最近的 `session.jsonl.zstd`（支持 `%USERPROFILE%` / `~` 环境变量与引号路径展开），选中后点 **「导入 DSH 日志」** 即可。
+- **命令行方式**（独立仓库或脚本场景）：
+  ```bash
+  python3 /path/to/humanloop-bridge/cli.py init-dsh --project /path/to/your/project --no-auth
+  ```
 
 ---
 

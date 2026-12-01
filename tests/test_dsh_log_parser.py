@@ -14,7 +14,13 @@ import unittest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from dsh_log_parser import count_zstd_frames, read_dsh_log_lines, sync_dsh_log  # noqa: E402
+from dsh_log_parser import (  # noqa: E402
+    count_zstd_frames,
+    discover_dsh_logs,
+    expand_user_path,
+    read_dsh_log_lines,
+    sync_dsh_log,
+)
 from store import BridgeStore  # noqa: E402
 
 
@@ -98,6 +104,35 @@ class TestDshLogParser(unittest.TestCase):
         dsh_types = [e["payload"]["dsh_type"] for e in events if e["type"] == "dsh_event"]
         self.assertIn("compaction/summary", dsh_types)
         self.assertIn("hook/invoked", dsh_types)
+
+    def test_expand_user_path_and_discover_dsh_logs(self) -> None:
+        fake_root = self.base / "dsh-home"
+        s1 = fake_root / "sessions" / "sess-old" / "session.jsonl.zstd"
+        s2 = fake_root / "sessions" / "sess-new" / "session.jsonl.zstd"
+        ignored = fake_root / "node_modules" / "pkg" / "session.jsonl.zstd"
+        for p in (s1, s2, ignored):
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(_compress_zstd_frame([{"seq": 1, "type": "turn/start", "data": {"turn": 1}}]))
+        os.utime(s1, (1700000000, 1700000000))
+        os.utime(s2, (1700001000, 1700001000))
+
+        # Windows-style %VAR% + surrounding quotes must resolve cleanly
+        old_env = os.environ.get("HLB_TEST_ROOT")
+        os.environ["HLB_TEST_ROOT"] = str(fake_root)
+        try:
+            expanded = expand_user_path('"%HLB_TEST_ROOT%/sessions/sess-new/session.jsonl.zstd"')
+            self.assertEqual(expanded, s2.resolve())
+        finally:
+            if old_env is None:
+                os.environ.pop("HLB_TEST_ROOT", None)
+            else:
+                os.environ["HLB_TEST_ROOT"] = old_env
+
+        disc = discover_dsh_logs(limit=10, extra_roots=[fake_root])
+        paths = [item["path"] for item in disc["logs"]]
+        self.assertEqual(paths[0], str(s2.resolve()))
+        self.assertIn(str(s1.resolve()), paths)
+        self.assertNotIn(str(ignored.resolve()), paths)
 
 
 if __name__ == "__main__":

@@ -49,6 +49,7 @@
               <option value="off">仅记录 (off)</option>
             </select>
           </label>
+          <button id="btn-init-hooks" class="btn btn-ghost" disabled>⚙ 生成 Hook 配置</button>
           <button id="btn-pause" class="btn btn-amber" disabled>⏸ 手动下断点</button>
         </div>
       </header>
@@ -152,8 +153,12 @@
             <button class="chip" data-filter="dsh">DSH 日志</button>
           </div>
           <div class="dsh-import-bar">
-            <input id="dsh-log-input" type="text" placeholder="输入 dsh session.jsonl.zstd 路径以导入全量轨迹..." />
-            <button id="btn-import-log" class="btn btn-primary">导入 DSH 日志</button>
+            <select id="dsh-log-select" title="自动扫描本机 DSH 会话日志">
+              <option value="">自动扫描本机 DSH 日志...</option>
+            </select>
+            <button id="btn-scan-logs" class="btn btn-ghost" type="button">扫描日志</button>
+            <input id="dsh-log-input" type="text" placeholder="选择扫描结果，或粘贴 session.jsonl.zstd 路径..." />
+            <button id="btn-import-log" class="btn btn-primary" type="button">导入 DSH 日志</button>
           </div>
         </div>
         <div id="trace-list" class="trace-list"></div>
@@ -196,6 +201,37 @@
       <div class="modal-actions">
         <button id="btn-branch-close" type="button" class="btn btn-ghost">关闭</button>
         <button id="btn-branch-submit" type="submit" class="btn btn-emerald">创建分支</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Init Hooks Modal -->
+  <dialog id="hooks-dialog" class="modal modal-wide">
+    <form id="hooks-form" class="modal-card">
+      <h3>一键生成项目 Pre/PostToolUse Hook 配置</h3>
+      <p class="muted">自动使用当前运行中的插件路径与 Python 解释器，在目标工作区生成 <code>.humanloop/hooks.json</code> 与仅含 Hook 的 <code>cordis-hooks-only.patch.yml</code>（不重复添加 MCP）。</p>
+      <label class="field-label">目标项目目录</label>
+      <input id="hooks-project-input" type="text" placeholder="例如：D:\Project\hl-demo" />
+      <label class="checkbox-row">
+        <input id="hooks-fail-closed" type="checkbox" />
+        <span>启用 fail-closed（服务离线时拦截工具而非放行，适合科研实验）</span>
+      </label>
+      <div id="hooks-result" class="hooks-result hidden">
+        <div id="hooks-files-meta" class="branch-result"></div>
+        <div class="copy-row">
+          <span class="field-label">方式 A（推荐）：直接发给 dsh 一句话自动合并</span>
+          <button id="btn-copy-hooks-prompt" type="button" class="btn btn-ghost btn-sm">复制指令</button>
+        </div>
+        <pre id="hooks-prompt-pre" class="code-box"></pre>
+        <div class="copy-row">
+          <span class="field-label">方式 B：手动合并以下 YAML 到 profile 的 cordis.patch.yml</span>
+          <button id="btn-copy-hooks-yaml" type="button" class="btn btn-ghost btn-sm">复制 YAML</button>
+        </div>
+        <pre id="hooks-yaml-pre" class="code-box"></pre>
+      </div>
+      <div class="modal-actions">
+        <button id="btn-hooks-close" type="button" class="btn btn-ghost">关闭</button>
+        <button id="btn-hooks-submit" type="submit" class="btn btn-primary">一键生成</button>
       </div>
     </form>
   </dialog>

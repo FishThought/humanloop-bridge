@@ -13,6 +13,9 @@
     family: null,
     tab: "cards",
     pollTimer: null,
+    discoveredLogs: [],
+    logsScanned: false,
+    lastHooksInit: null,
   };
 
   // Capture ?token=... from one-click launch URLs and strip from address bar
@@ -164,6 +167,7 @@
     $("active-status").classList.add("hidden");
     $("active-meta").textContent = "在 dsh 或外部 Agent 中调用 hl_attach / hl_checkpoint 后将自动出现。";
     $("mode-select").disabled = true;
+    $("btn-init-hooks").disabled = true;
     $("btn-pause").disabled = true;
     $("live-counters").replaceChildren();
     $("card-list").replaceChildren();
@@ -184,6 +188,7 @@
     const modeSel = $("mode-select");
     modeSel.disabled = false;
     modeSel.value = bp.mode || "card";
+    $("btn-init-hooks").disabled = false;
     $("btn-pause").disabled = false;
 
     const counters = $("live-counters");
@@ -480,13 +485,132 @@
     }
   });
 
-  // Import dsh log
+  async function copyText(text, label) {
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast(`已复制${label}`);
+    } catch (_) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      document.body.removeChild(ta);
+      showToast(`已复制${label}`);
+    }
+  }
+
+  function formatBytes(n) {
+    const val = Number(n) || 0;
+    if (val < 1024) return `${val}B`;
+    if (val < 1024 * 1024) return `${(val / 1024).toFixed(1)}KB`;
+    return `${(val / (1024 * 1024)).toFixed(1)}MB`;
+  }
+
+  function renderLogSelect() {
+    const sel = $("dsh-log-select");
+    const prevVal = sel.value;
+    sel.replaceChildren();
+    const logs = state.discoveredLogs || [];
+    const headOpt = document.createElement("option");
+    headOpt.value = "";
+    headOpt.textContent = logs.length
+      ? `已发现 ${logs.length} 个本机 DSH 日志（点击选择）`
+      : "未扫描到本机 DSH 日志（可手动粘贴路径）";
+    sel.appendChild(headOpt);
+    for (const item of logs) {
+      const opt = document.createElement("option");
+      opt.value = item.path;
+      const folder = item.parent ? `${item.parent}/` : "";
+      opt.textContent = `${folder}${item.filename} · ${formatBytes(item.size)} · ${item.mtime_iso}`;
+      sel.appendChild(opt);
+    }
+    if (prevVal && logs.some((x) => x.path === prevVal)) {
+      sel.value = prevVal;
+    }
+  }
+
+  async function scanDshLogs(showFeedback = false) {
+    try {
+      const res = await api("GET", "/api/dsh/logs?limit=25");
+      state.discoveredLogs = res.logs || [];
+      state.logsScanned = true;
+      renderLogSelect();
+      if (state.discoveredLogs.length > 0 && !$("dsh-log-input").value.trim()) {
+        $("dsh-log-select").value = state.discoveredLogs[0].path;
+        $("dsh-log-input").value = state.discoveredLogs[0].path;
+      }
+      if (showFeedback) {
+        if (state.discoveredLogs.length > 0) {
+          showToast(`扫描到 ${state.discoveredLogs.length} 个 DSH 日志，已自动选中最新一条`);
+        } else {
+          const roots = (res.searched_roots || []).join(", ") || "未检测到默认 dsh 目录";
+          showToast(`未找到 .jsonl.zstd 日志（已查：${roots}）`);
+        }
+      }
+    } catch (err) {
+      if (showFeedback) showToast("扫描日志失败：" + err.message);
+    }
+  }
+
+  // Init Hooks dialog
+  $("btn-init-hooks").addEventListener("click", () => {
+    if (!state.activeSession) return;
+    $("hooks-project-input").value = state.activeSession.workspace_dir || "";
+    $("hooks-fail-closed").checked = false;
+    $("hooks-result").classList.add("hidden");
+    state.lastHooksInit = null;
+    $("hooks-dialog").showModal();
+  });
+  $("btn-hooks-close").addEventListener("click", () => $("hooks-dialog").close());
+  $("hooks-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!state.activeSid) return;
+    const projectDir = $("hooks-project-input").value.trim();
+    try {
+      const res = await api("POST", `/api/sessions/${state.activeSid}/init-dsh-hooks`, {
+        project_dir: projectDir || undefined,
+        fail_closed: $("hooks-fail-closed").checked,
+      });
+      state.lastHooksInit = res;
+      $("hooks-files-meta").textContent = [
+        `项目目录: ${res.project_dir}`,
+        `hooks.json: ${res.hooks_json}`,
+        `仅 Hook 片段: ${res.cordis_hooks_only_yml}`,
+        `Python 解释器: ${res.python_executable}`,
+      ].join("\n");
+      $("hooks-prompt-pre").textContent = res.dsh_merge_prompt || "";
+      $("hooks-yaml-pre").textContent = res.hooks_only_yaml || "";
+      $("hooks-result").classList.remove("hidden");
+      showToast("已生成 Hook 配置文件");
+    } catch (err) {
+      showToast("生成失败：" + err.message);
+    }
+  });
+  $("btn-copy-hooks-prompt").addEventListener("click", () => {
+    copyText(state.lastHooksInit?.dsh_merge_prompt || "", "给 dsh 的合并指令");
+  });
+  $("btn-copy-hooks-yaml").addEventListener("click", () => {
+    copyText(state.lastHooksInit?.hooks_only_yaml || "", "Hook YAML 片段");
+  });
+
+  // Scan & Import dsh log
+  $("btn-scan-logs").addEventListener("click", () => scanDshLogs(true));
+  $("dsh-log-select").addEventListener("change", (e) => {
+    if (e.target.value) {
+      $("dsh-log-input").value = e.target.value;
+    }
+  });
   $("btn-import-log").addEventListener("click", async () => {
     if (!state.activeSid) return;
-    const logPath = $("dsh-log-input").value.trim();
-    if (!logPath) return showToast("请输入 session.jsonl.zstd 路径");
+    const logPath = $("dsh-log-input").value.trim() || $("dsh-log-select").value.trim();
     try {
-      const res = await api("POST", `/api/sessions/${state.activeSid}/import-dsh-log`, { path: logPath });
+      const payload = logPath ? { path: logPath } : { auto_latest: true };
+      const res = await api("POST", `/api/sessions/${state.activeSid}/import-dsh-log`, payload);
+      if (res.path) $("dsh-log-input").value = res.path;
       showToast(res.unchanged ? "日志无新变更" : `已导入 ${res.imported_count} 条 DSH 日志事件`);
       await refreshActiveSession();
     } catch (err) {
@@ -500,6 +624,9 @@
       state.tab = btn.dataset.tab;
       document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b === btn));
       document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("active", p.id === "panel-" + state.tab));
+      if (state.tab === "trace" && !state.logsScanned) {
+        scanDshLogs(false);
+      }
     });
   });
 
