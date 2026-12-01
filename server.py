@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import sys
 import threading
+import traceback
 from typing import Any, Optional
 import urllib.parse
 
@@ -19,6 +20,7 @@ from dsh_log_parser import discover_dsh_logs, sync_dsh_log
 from mcp_protocol import McpHandler
 from store import BridgeStore
 
+SERVER_VERSION = "0.1.2"
 MAX_BODY_BYTES = 16 * 1024 * 1024
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 STATIC_TYPES = {
@@ -163,7 +165,7 @@ def _make_handler(app: BridgeApp) -> type[BaseHTTPRequestHandler]:
                 self._send_static(path[len("/static/"):])
                 return
             if path == "/api/health":
-                self._send_json(200, {"ok": True, "auth_required": app.auth_enabled})
+                self._send_json(200, {"ok": True, "auth_required": app.auth_enabled, "version": SERVER_VERSION})
                 return
             if path == "/mcp":
                 if not self._require_auth(query):
@@ -224,6 +226,11 @@ def _make_handler(app: BridgeApp) -> type[BaseHTTPRequestHandler]:
                 self._send_json(404, {"error": str(exc)})
             except ValueError as exc:
                 self._send_json(400, {"error": str(exc)})
+            except RuntimeError as exc:
+                self._send_json(500, {"error": str(exc)})
+            except Exception as exc:  # noqa: BLE001
+                traceback.print_exc(file=sys.stderr)
+                self._send_json(500, {"error": f"{type(exc).__name__}: {exc}"})
 
         # ---------- DELETE ----------
 
@@ -395,6 +402,11 @@ def _make_handler(app: BridgeApp) -> type[BaseHTTPRequestHandler]:
                 self._send_json(404, {"error": str(exc)})
             except ValueError as exc:
                 self._send_json(400, {"error": str(exc)})
+            except RuntimeError as exc:
+                self._send_json(500, {"error": str(exc)})
+            except Exception as exc:  # noqa: BLE001
+                traceback.print_exc(file=sys.stderr)
+                self._send_json(500, {"error": f"{type(exc).__name__}: {exc}"})
 
         def _handle_mcp_post(self, query: dict[str, list[str]]) -> None:
             try:

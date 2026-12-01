@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from dsh_log_parser import (  # noqa: E402
+    _decode_zstd_via_node,
     count_zstd_frames,
     discover_dsh_logs,
     expand_user_path,
@@ -133,6 +134,21 @@ class TestDshLogParser(unittest.TestCase):
         self.assertEqual(paths[0], str(s2.resolve()))
         self.assertIn(str(s1.resolve()), paths)
         self.assertNotIn(str(ignored.resolve()), paths)
+
+    def test_node_builtin_zstd_multiframe_decoder(self) -> None:
+        if not shutil.which("node"):
+            self.skipTest("node not installed")
+        log_path = self.base / "multi_node.jsonl.zstd"
+        f1 = [{"seq": 1, "type": "turn/start"}, {"seq": 2, "type": "user/message"}]
+        f2 = [{"seq": 3, "type": "tool/call"}]
+        f3 = [{"seq": 4, "type": "tool/result"}, {"seq": 5, "type": "turn/end"}]
+        log_path.write_bytes(_compress_zstd_frame(f1) + _compress_zstd_frame(f2) + _compress_zstd_frame(f3))
+
+        lines = _decode_zstd_via_node(log_path)
+        self.assertIsNotNone(lines)
+        assert lines is not None
+        self.assertEqual(len(lines), 5)
+        self.assertEqual([json.loads(x)["seq"] for x in lines], [1, 2, 3, 4, 5])
 
 
 if __name__ == "__main__":

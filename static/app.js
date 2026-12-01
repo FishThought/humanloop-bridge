@@ -74,7 +74,8 @@
     try {
       const h = await fetch("/api/health").then((r) => r.json());
       $("health-dot").className = "dot ok";
-      $("health-text").textContent = h.auth_required ? "已连接 · 令牌保护开启" : "已连接 · 本机免密模式";
+      const ver = h.version ? ` v${h.version}` : "";
+      $("health-text").textContent = (h.auth_required ? "已连接 · 令牌保护开启" : "已连接 · 本机免密模式") + ver;
     } catch (_) {
       $("health-dot").className = "dot err";
       $("health-text").textContent = "服务离线";

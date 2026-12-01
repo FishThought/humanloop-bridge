@@ -62,7 +62,12 @@ class TestWebUIAndPlugin(unittest.TestCase):
             self.skipTest("node not installed")
 
         # Validate JS syntax across plugin and frontend
-        for js_file in (ROOT / "lib" / "index.js", ROOT / "lib" / "mcp-stdio.mjs", ROOT / "static" / "app.js"):
+        for js_file in (
+            ROOT / "lib" / "index.js",
+            ROOT / "lib" / "mcp-stdio.mjs",
+            ROOT / "lib" / "zstd-cat.mjs",
+            ROOT / "static" / "app.js",
+        ):
             chk = subprocess.run([node, "--check", str(js_file)], capture_output=True, text=True)
             self.assertEqual(chk.returncode, 0, msg=chk.stderr)
 
@@ -152,6 +157,17 @@ console.log('PLUGIN_SMOKE_OK');
             st, imp = req("POST", f"/api/sessions/{sid}/import-dsh-log", {"auto_latest": True})
             self.assertEqual(st, 200)
             self.assertEqual(imp["imported_count"], 2)
+
+            # Corrupt zstd file must return clean HTTP 500 JSON (never drop connection / Failed to fetch)
+            bad = dsh_root / "bad.jsonl.zstd"
+            bad.write_bytes(b"not-a-valid-zstd-stream")
+            try:
+                req("POST", f"/api/sessions/{sid}/import-dsh-log", {"path": str(bad)})
+                self.fail("expected HTTPError 500 on corrupt zstd")
+            except urllib.error.HTTPError as exc:
+                self.assertEqual(exc.code, 500)
+                err_payload = json.loads(exc.read().decode("utf-8"))
+                self.assertIn("error", err_payload)
         finally:
             if old_roots is None:
                 os.environ.pop("HLB_DSH_LOG_ROOTS", None)

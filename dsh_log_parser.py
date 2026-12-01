@@ -178,17 +178,65 @@ def count_zstd_frames(path: Path | str) -> int:
     return count
 
 
+def _decode_zstd_via_node(p: Path) -> Optional[list[str]]:
+    """Decode multi-frame zstd via bundled lib/zstd-cat.mjs using Node 22.15+ built-in zlib."""
+    script = Path(__file__).resolve().parent / "lib" / "zstd-cat.mjs"
+    if not script.is_file():
+        return None
+
+    candidates: list[tuple[str, bool]] = []
+    node_in_path = shutil.which("node")
+    if node_in_path:
+        candidates.append((node_in_path, False))
+    env_node = os.environ.get("HLB_NODE_BIN", "").strip()
+    if env_node and Path(env_node).is_file():
+        is_plain_node = Path(env_node).stem.lower() == "node"
+        candidates.append((env_node, not is_plain_node))
+
+    last_err = ""
+    for binary, needs_electron_flag in candidates:
+        env = dict(os.environ)
+        if needs_electron_flag:
+            env["ELECTRON_RUN_AS_NODE"] = "1"
+        try:
+            with subprocess.Popen(
+                [binary, str(script), str(p)],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env=env,
+            ) as proc:
+                assert proc.stdout is not None and proc.stderr is not None
+                lines = []
+                for raw_line in proc.stdout:
+                    text = raw_line.decode("utf-8", errors="replace").strip()
+                    if text:
+                        lines.append(text)
+                stderr_data = proc.stderr.read().decode("utf-8", errors="replace").strip()
+                ret = proc.wait(timeout=30)
+            if ret == 0:
+                return lines
+            last_err = stderr_data[:300]
+        except OSError as exc:
+            last_err = str(exc)
+
+    if last_err:
+        raise RuntimeError(
+            f"decoding .jsonl.zstd failed (install `pip install zstandard` or `zstd` CLI; node fallback: {last_err})"
+        )
+    return None
+
+
 def read_dsh_log_lines(path: Path | str) -> list[str]:
     """Read all lines from a plain .jsonl or multi-frame concatenated .jsonl.zstd log.
 
-    Uses streaming `zstd -dc --stdout` so concatenated frames are decoded in full without truncation.
+    Tries: 1) Python zstandard (read_across_frames=True), 2) `zstd` CLI, 3) Node 22.15+ built-in node:zlib.
     """
     p = expand_user_path(path)
     if not p.is_file():
         raise FileNotFoundError(f"dsh log not found: {p}")
 
     if p.suffix.lower() in (".zstd", ".zst"):
-        # Prefer pure-Python zstandard stream_reader when available (works cleanly on Windows without zstd.exe)
+        # 1) Pure-Python zstandard stream_reader (fastest when installed)
         try:
             import io
             import zstandard  # type: ignore
@@ -206,27 +254,34 @@ def read_dsh_log_lines(path: Path | str) -> list[str]:
         except ImportError:
             pass
 
+        # 2) Native zstd CLI
         zstd_bin = shutil.which("zstd")
-        if not zstd_bin:
-            raise RuntimeError(
-                "decoding .jsonl.zstd requires either `pip install zstandard` or `zstd` binary in PATH"
-            )
-        with subprocess.Popen(
-            [zstd_bin, "-dc", "--stdout", str(p)],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        ) as proc:
-            assert proc.stdout is not None and proc.stderr is not None
-            lines = []
-            for raw_line in proc.stdout:
-                text = raw_line.decode("utf-8", errors="replace").strip()
-                if text:
-                    lines.append(text)
-            stderr_data = proc.stderr.read().decode("utf-8", errors="replace")
-            ret = proc.wait(timeout=30)
-        if ret != 0:
-            raise RuntimeError(f"zstd decode failed (rc={ret}): {stderr_data.strip()[:400]}")
-        return lines
+        if zstd_bin:
+            with subprocess.Popen(
+                [zstd_bin, "-dc", "--stdout", str(p)],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            ) as proc:
+                assert proc.stdout is not None and proc.stderr is not None
+                lines = []
+                for raw_line in proc.stdout:
+                    text = raw_line.decode("utf-8", errors="replace").strip()
+                    if text:
+                        lines.append(text)
+                stderr_data = proc.stderr.read().decode("utf-8", errors="replace")
+                ret = proc.wait(timeout=30)
+            if ret != 0:
+                raise RuntimeError(f"zstd decode failed (rc={ret}): {stderr_data.strip()[:400]}")
+            return lines
+
+        # 3) Zero-install fallback via Node 22.15+ / dsh Electron built-in node:zlib
+        node_lines = _decode_zstd_via_node(p)
+        if node_lines is not None:
+            return node_lines
+
+        raise RuntimeError(
+            "decoding .jsonl.zstd requires `pip install zstandard`, `zstd` in PATH, or Node 22.15+"
+        )
 
     lines = []
     with p.open("r", encoding="utf-8", errors="replace") as fh:
