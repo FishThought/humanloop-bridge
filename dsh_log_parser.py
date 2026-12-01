@@ -1,0 +1,240 @@
+"""Multi-frame streaming parser for DeepSeek Harness (dsh) session.jsonl.zstd logs."""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+from typing import Any
+
+from store import BridgeStore, utc_now
+
+ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
+
+
+def count_zstd_frames(path: Path | str) -> int:
+    """Count zstd frame magic occurrences for diagnostics."""
+    data = Path(path).read_bytes()
+    count = 0
+    pos = 0
+    while True:
+        idx = data.find(ZSTD_MAGIC, pos)
+        if idx < 0:
+            break
+        count += 1
+        pos = idx + len(ZSTD_MAGIC)
+    return count
+
+
+def read_dsh_log_lines(path: Path | str) -> list[str]:
+    """Read all lines from a plain .jsonl or multi-frame concatenated .jsonl.zstd log.
+
+    Uses streaming `zstd -dc --stdout` so concatenated frames are decoded in full without truncation.
+    """
+    p = Path(path).resolve()
+    if not p.is_file():
+        raise FileNotFoundError(f"dsh log not found: {p}")
+
+    if p.suffix.lower() in (".zstd", ".zst"):
+        # Prefer pure-Python zstandard stream_reader when available (works cleanly on Windows without zstd.exe)
+        try:
+            import io
+            import zstandard  # type: ignore
+
+            dctx = zstandard.ZstdDecompressor()
+            lines = []
+            with p.open("rb") as fh:
+                with dctx.stream_reader(fh, read_across_frames=True) as reader:
+                    text_stream = io.TextIOWrapper(reader, encoding="utf-8", errors="replace")
+                    for raw_line in text_stream:
+                        text = raw_line.strip()
+                        if text:
+                            lines.append(text)
+            return lines
+        except ImportError:
+            pass
+
+        zstd_bin = shutil.which("zstd")
+        if not zstd_bin:
+            raise RuntimeError(
+                "decoding .jsonl.zstd requires either `pip install zstandard` or `zstd` binary in PATH"
+            )
+        with subprocess.Popen(
+            [zstd_bin, "-dc", "--stdout", str(p)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        ) as proc:
+            assert proc.stdout is not None and proc.stderr is not None
+            lines = []
+            for raw_line in proc.stdout:
+                text = raw_line.decode("utf-8", errors="replace").strip()
+                if text:
+                    lines.append(text)
+            stderr_data = proc.stderr.read().decode("utf-8", errors="replace")
+            ret = proc.wait(timeout=30)
+        if ret != 0:
+            raise RuntimeError(f"zstd decode failed (rc={ret}): {stderr_data.strip()[:400]}")
+        return lines
+
+    lines = []
+    with p.open("r", encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            text = line.strip()
+            if text:
+                lines.append(text)
+    return lines
+
+
+def normalize_dsh_record(record: dict[str, Any], line_no: int) -> dict[str, Any]:
+    """Normalize a raw dsh SessionEvent JSON object into a canonical bridge event payload."""
+    dsh_type = str(record.get("type") or record.get("event") or record.get("kind") or "unknown")
+    dsh_seq = record.get("seq", line_no)
+    ts = record.get("ts") or record.get("timestamp") or record.get("time") or utc_now()
+    data = record.get("data") if isinstance(record.get("data"), dict) else record
+
+    summary = ""
+    tool_name = None
+    failed = False
+
+    if dsh_type in ("turn/start", "turn/end"):
+        summary = f"{dsh_type} turn={data.get('turn', '')} reason={data.get('reason', '')}".strip()
+    elif dsh_type in ("user/message", "assistant/message"):
+        content = data.get("content") or data.get("text") or ""
+        if isinstance(content, list):
+            content = " ".join(
+                str(b.get("text", "")) for b in content if isinstance(b, dict)
+            )
+        summary = str(content).strip()[:300]
+    elif dsh_type == "tool/call":
+        tool_name = str(data.get("name") or data.get("tool") or data.get("tool_name") or "")
+        args = data.get("arguments") or data.get("input") or data.get("args") or {}
+        summary = f"call {tool_name}: {json.dumps(args, ensure_ascii=False)[:240]}"
+    elif dsh_type == "tool/result":
+        tool_name = str(data.get("name") or data.get("tool") or data.get("tool_name") or "")
+        exit_code = data.get("exit_code") if isinstance(data.get("exit_code"), int) else None
+        failed = bool(data.get("is_error") or data.get("error") or (exit_code is not None and exit_code != 0))
+        out = data.get("output") or data.get("result") or data.get("content") or data.get("error") or ""
+        summary = f"result {tool_name} failed={failed}: {str(out)[:240]}"
+    elif dsh_type.startswith("compaction/"):
+        summary = str(data.get("summary") or data.get("reason") or dsh_type)[:300]
+    elif dsh_type.startswith("hook/"):
+        summary = f"{dsh_type} hook={data.get('hook') or data.get('event') or ''} exit={data.get('exit_code', '')}".strip()
+    else:
+        summary = json.dumps(data, ensure_ascii=False)[:260]
+
+    return {
+        "dsh_seq": dsh_seq,
+        "dsh_type": dsh_type,
+        "dsh_ts": ts,
+        "line_no": line_no,
+        "tool_name": tool_name,
+        "failed": failed,
+        "summary": summary,
+    }
+
+
+def sync_dsh_log(store: BridgeStore, sid: str, log_path: Path | str) -> dict[str, Any]:
+    """Incrementally sync a dsh session.jsonl.zstd file into a session's event stream.
+
+    Short-circuits on unchanged (size, mtime_ns), decodes OUTSIDE store.lock, and detects
+    truncation/line-count regression explicitly instead of silently swallowing lines.
+    """
+    p = Path(log_path).resolve()
+    if not p.is_file():
+        raise FileNotFoundError(f"dsh log not found: {p}")
+
+    st = os.stat(p)
+    size = st.st_size
+    mtime_ns = st.st_mtime_ns
+    p_str = str(p)
+
+    meta = store.get_session(sid)
+    prev = dict(meta.get("dsh_log_sync") or {})
+    if (
+        prev.get("path") == p_str
+        and prev.get("size") == size
+        and prev.get("mtime_ns") == mtime_ns
+    ):
+        return {
+            "session_id": sid,
+            "path": p_str,
+            "unchanged": True,
+            "reset_detected": False,
+            "imported_count": 0,
+            "total_lines": int(prev.get("imported_lines", 0)),
+        }
+
+    # Decode OUTSIDE store.lock
+    lines = read_dsh_log_lines(p)
+    total_lines = len(lines)
+    frames = count_zstd_frames(p) if p.suffix.lower() in (".zstd", ".zst") else 0
+
+    same_file = prev.get("path") == p_str
+    prev_lines = int(prev.get("imported_lines", 0)) if same_file else 0
+    prev_size = int(prev.get("size", 0)) if same_file else 0
+
+    reset_detected = False
+    start_idx = prev_lines
+    if same_file and (size < prev_size or total_lines < prev_lines):
+        reset_detected = True
+        start_idx = 0
+
+    if reset_detected:
+        store.append_event(
+            sid,
+            "dsh_log_reset",
+            {
+                "path": p_str,
+                "previous_lines": prev_lines,
+                "current_lines": total_lines,
+                "previous_size": prev_size,
+                "current_size": size,
+            },
+        )
+
+    imported = 0
+    parse_errors = 0
+    for idx in range(start_idx, total_lines):
+        raw = lines[idx]
+        try:
+            obj = json.loads(raw)
+            if not isinstance(obj, dict):
+                parse_errors += 1
+                continue
+        except ValueError:
+            parse_errors += 1
+            continue
+        norm = normalize_dsh_record(obj, idx + 1)
+        store.append_event(sid, "dsh_event", norm)
+        imported += 1
+
+    with store.lock:
+        meta = store.get_session(sid)
+        meta["transcript_path"] = p_str
+        sync_info = dict(meta.get("dsh_log_sync") or {})
+        sync_info.update({
+            "path": p_str,
+            "size": size,
+            "mtime_ns": mtime_ns,
+            "imported_lines": total_lines,
+            "imported_events": (0 if reset_detected else int(sync_info.get("imported_events", 0))) + imported,
+            "reset_count": int(sync_info.get("reset_count", 0)) + (1 if reset_detected else 0),
+            "zstd_frames": frames,
+            "parse_errors": parse_errors,
+            "synced_at": utc_now(),
+        })
+        meta["dsh_log_sync"] = sync_info
+        store._save_meta_locked(meta)
+
+    return {
+        "session_id": sid,
+        "path": p_str,
+        "unchanged": False,
+        "reset_detected": reset_detected,
+        "imported_count": imported,
+        "total_lines": total_lines,
+        "zstd_frames": frames,
+        "parse_errors": parse_errors,
+    }

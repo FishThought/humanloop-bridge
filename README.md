@@ -1,0 +1,60 @@
+# HumanLoop Bridge (`dsh-plugin-humanloop-bridge`)
+
+面向 **DeepSeek Harness (`dsh`)、Claude Code、Codex CLI** 的通用本机 Agent 语义断点与分支调试器。
+
+- **语义断点与零 Token 长阻塞审批**：通过 MCP Streamable HTTP (`SSE keepalive` + `notifications/progress`) 挂起等待人工审批，放行时直接注入人工纠偏指导。
+- **客观证据核验（不轻信 Agent 自述）**：实时收集 `Pre/PostToolUse` 工具执行结果、内容寻址去重工作区快照（`.runtime/blobs`）与双快照 Diff，结合结构化 `claimed_outcome` 输出 Trace v0.3 候选偏差标记。
+- **历史检查点一键冷启分支**：任意历史卡片可一键还原干净工作区并生成 `HANDOFF_CONTINUATION.md`，维护完整家族谱系树。
+- **多帧 `dsh` 日志流式解析**：完整解码拼接多帧 `session.jsonl.zstd`（支持 `zstandard` 库或 `zstd` CLI）。
+
+---
+
+## 一、`dsh` 用户一键安装（支持 Gitee / GitHub）
+
+前置要求：本机已装 `dsh`（自带 Node.js）与 Python 3.10+。
+
+在终端执行（或直接在 `dsh` 对话框里让它执行）：
+
+```bash
+# 从 Gitee 安装（按你实际使用的 profile，常见为 web 或 desktop）
+dsh plugin --profile web add "https://gitee.com/fishc_124/humanloop-bridge.git"
+```
+
+安装后**重启 `dsh`**：
+1. 插件会自动在本机启动调试台与 MCP 服务：`http://127.0.0.1:8766`
+2. 浏览器打开 `http://127.0.0.1:8766` 即可实时查看卡片流、客观证据 Diff、审批放行和一键开分支。
+3. 在 `dsh` 里对 Agent 说：
+   > 请先调用 `hl_attach(workspace_dir="<当前项目路径>")`，每个阶段完成后调用 `hl_checkpoint` 等待我审阅放行。
+
+### 可选：为项目启用 `Pre/PostToolUse` 硬拦截与实时工具轨迹
+
+在目标项目生成 `.humanloop/hooks.json` 与配置片段：
+
+```bash
+python3 /path/to/humanloop-bridge/cli.py init-dsh --project /path/to/your/project --no-auth
+```
+
+将生成的 `hooks-humanloop` 块加入对应 profile 的 `cordis.patch.yml` 并重启 `dsh`，即可启用：
+- `PostToolUse` 实时工具轨迹采集；
+- `PreToolUse` `exit(2)` 防逃逸硬锁（暂停期间或手动下断点时自动拦停其他工具）。
+
+---
+
+## 二、独立启动（Claude Code / Codex CLI / 多用户共享服务器安全模式）
+
+在多用户 Linux 服务器上，推荐保持默认 `0600` 令牌保护启动：
+
+```bash
+python3 server.py --host 127.0.0.1 --port 8766
+cat .runtime/auth.token
+```
+
+浏览器打开 `http://127.0.0.1:8766`，点击左侧「令牌设置」粘贴令牌即可。
+
+---
+
+## 三、开发与测试
+
+```bash
+python3 -W default -m unittest discover -s tests -v
+```

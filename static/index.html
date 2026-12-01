@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>HumanLoop Bridge · Universal Agent Debugger</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-badge">HL</div>
+        <div>
+          <div class="brand-title">HumanLoop Bridge</div>
+          <div class="brand-sub">MCP + Hook Agent Debugger</div>
+        </div>
+      </div>
+
+      <div class="sidebar-actions">
+        <button id="btn-refresh" class="btn btn-ghost">刷新</button>
+        <button id="btn-auth" class="btn btn-ghost">令牌设置</button>
+      </div>
+
+      <div class="section-label">调试会话 <span id="session-count">0</span></div>
+      <div id="session-list" class="session-list"></div>
+
+      <div class="sidebar-footer">
+        <span id="health-dot" class="dot"></span>
+        <span id="health-text">检测连接中...</span>
+      </div>
+    </aside>
+
+    <main class="workspace">
+      <header class="topbar">
+        <div class="topbar-info">
+          <div class="topbar-title-row">
+            <h1 id="active-title">未选择会话</h1>
+            <span id="active-status" class="pill hidden"></span>
+          </div>
+          <div id="active-meta" class="topbar-meta">启动 dsh 或外部 Agent 并调用 hl_attach / hl_checkpoint 后将自动出现。</div>
+        </div>
+        <div class="topbar-controls">
+          <label class="mode-wrap">
+            <span>断点模式</span>
+            <select id="mode-select" disabled>
+              <option value="card">卡片断点 (card)</option>
+              <option value="auto_step">自动计步 (auto_step)</option>
+              <option value="off">仅记录 (off)</option>
+            </select>
+          </label>
+          <button id="btn-pause" class="btn btn-amber" disabled>⏸ 手动下断点</button>
+        </div>
+      </header>
+
+      <div class="subbar">
+        <div class="tabs">
+          <button class="tab active" data-tab="cards">卡片流与审批</button>
+          <button class="tab" data-tab="trace">行为轨迹</button>
+          <button class="tab" data-tab="family">分支谱系</button>
+        </div>
+        <div id="live-counters" class="live-counters"></div>
+      </div>
+
+      <section id="panel-cards" class="panel active">
+        <div class="cards-split">
+          <div class="cards-rail">
+            <div class="rail-header">
+              <span>检查点卡片</span>
+              <span id="cards-count" class="muted">0 张</span>
+            </div>
+            <div id="card-list" class="card-list"></div>
+          </div>
+
+          <div class="inspector">
+            <div id="inspector-empty" class="empty-state">
+              选择左侧任意检查点卡片，查看「Agent 自述 + 运行时客观证据 Diff」，审批放行或一键开分支。
+            </div>
+            <div id="inspector-body" class="inspector-body hidden">
+              <div class="inspector-head">
+                <div>
+                  <div class="inspector-title-row">
+                    <span id="ins-card-id" class="card-id-badge"></span>
+                    <h2 id="ins-title"></h2>
+                    <span id="ins-outcome" class="pill"></span>
+                  </div>
+                  <div id="ins-sub" class="muted"></div>
+                </div>
+                <div class="inspector-head-actions">
+                  <button id="btn-branch" class="btn btn-emerald">⑂ 从此处开分支</button>
+                </div>
+              </div>
+
+              <div id="decision-box" class="decision-box hidden">
+                <div class="box-title">⏸ 当前断点等待人工审批</div>
+                <textarea id="guidance-input" rows="3" placeholder="输入纠偏指导或下一阶段约束（直接放行可留空）..."></textarea>
+                <div class="decision-actions">
+                  <button id="btn-decide-continue" class="btn btn-emerald">放行继续 (continue)</button>
+                  <button id="btn-decide-guide" class="btn btn-primary">注入指导放行 (guide)</button>
+                  <button id="btn-decide-abort" class="btn btn-danger">中止任务 (abort)</button>
+                </div>
+              </div>
+
+              <div id="decision-summary" class="decision-summary hidden"></div>
+
+              <div class="card-section evidence-section">
+                <div class="section-head">
+                  <span>客观证据 · 运行时抓取</span>
+                  <span id="ev-span-meta" class="muted"></span>
+                </div>
+                <div id="ev-flags" class="ev-flags"></div>
+                <div id="ev-tools" class="ev-block"></div>
+                <div id="ev-diff" class="ev-block"></div>
+              </div>
+
+              <div class="card-section">
+                <div class="section-head"><span>Agent 卡片自述</span></div>
+                <div class="kv-grid">
+                  <div>
+                    <div class="kv-label">当前问题与假设</div>
+                    <pre id="ins-problem" class="kv-text"></pre>
+                  </div>
+                  <div>
+                    <div class="kv-label">下一步计划</div>
+                    <pre id="ins-plan" class="kv-text"></pre>
+                  </div>
+                </div>
+                <div id="ins-facts-wrap" class="kv-sub hidden">
+                  <div class="kv-label">自述已核验事实</div>
+                  <ul id="ins-facts" class="bullet-list"></ul>
+                </div>
+                <div id="ins-questions-wrap" class="kv-sub hidden">
+                  <div class="kv-label">待人工确认问题</div>
+                  <ul id="ins-questions" class="bullet-list"></ul>
+                </div>
+                <div id="ins-summary-wrap" class="kv-sub hidden">
+                  <div class="kv-label">补充摘要</div>
+                  <pre id="ins-summary" class="kv-text"></pre>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="panel-trace" class="panel">
+        <div class="trace-toolbar">
+          <div class="trace-filters">
+            <button class="chip active" data-filter="all">全部事件</button>
+            <button class="chip" data-filter="hook">Hook 工具</button>
+            <button class="chip" data-filter="card">卡片与审批</button>
+            <button class="chip" data-filter="dsh">DSH 日志</button>
+          </div>
+          <div class="dsh-import-bar">
+            <input id="dsh-log-input" type="text" placeholder="输入 dsh session.jsonl.zstd 路径以导入全量轨迹..." />
+            <button id="btn-import-log" class="btn btn-primary">导入 DSH 日志</button>
+          </div>
+        </div>
+        <div id="trace-list" class="trace-list"></div>
+      </section>
+
+      <section id="panel-family" class="panel">
+        <div id="family-view" class="family-view"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Auth Token Modal -->
+  <dialog id="auth-dialog" class="modal">
+    <form method="dialog" class="modal-card">
+      <h3>配置本地认证令牌 (X-HLB-Token)</h3>
+      <p class="muted">令牌位于 <code>.runtime/auth.token</code>；如服务端以 <code>--no-auth</code> 启动则留空即可。</p>
+      <input id="auth-token-input" type="password" placeholder="粘贴 X-HLB-Token..." />
+      <div class="modal-actions">
+        <button id="btn-auth-cancel" type="button" class="btn btn-ghost">取消</button>
+        <button id="btn-auth-save" type="submit" class="btn btn-primary">保存并刷新</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Branch Modal -->
+  <dialog id="branch-dialog" class="modal">
+    <form id="branch-form" class="modal-card">
+      <h3>从检查点 <span id="branch-card-label"></span> 创建冷启分支</h3>
+      <p class="muted">将基于内容寻址快照还原干净工作区并生成 <code>HANDOFF_CONTINUATION.md</code>。</p>
+      <label class="field-label">分支标题（可选）</label>
+      <input id="branch-title-input" type="text" placeholder="例如：尝试方案 B" />
+      <label class="field-label">操作员分支纠偏指导</label>
+      <textarea id="branch-guidance-input" rows="3" placeholder="告诉新分支要换什么思路或规避什么错误..."></textarea>
+      <label class="field-label">还原策略</label>
+      <select id="branch-strategy-select">
+        <option value="copy">隔离快照副本 (copy，推荐)</option>
+        <option value="git_worktree">Git Worktree + 快照覆写 (git_worktree)</option>
+      </select>
+      <div id="branch-result" class="branch-result hidden"></div>
+      <div class="modal-actions">
+        <button id="btn-branch-close" type="button" class="btn btn-ghost">关闭</button>
+        <button id="btn-branch-submit" type="submit" class="btn btn-emerald">创建分支</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

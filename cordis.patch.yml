@@ -1,0 +1,15 @@
+- insert:
+    - id: humanloop-bridge-runtime
+      name: 'dsh-plugin-humanloop-bridge'
+      config:
+        host: "127.0.0.1"
+        port: 8766
+        autoStart: true
+        localLoopbackNoAuth: true
+
+    - id: mcp-humanloop-bridge
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: humanloop
+        transport: streamable-http
+        url: "http://127.0.0.1:8766/mcp"

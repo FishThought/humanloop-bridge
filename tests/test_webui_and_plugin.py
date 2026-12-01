@@ -1,0 +1,104 @@
+"""Tests for standalone Web UI static serving and Node.js Cordis plugin wrapper."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import unittest
+import urllib.error
+import urllib.request
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from server import BridgeServer  # noqa: E402
+
+
+def _free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+class TestWebUIAndPlugin(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.base = Path(self.tmp.name)
+        self.srv = BridgeServer(host="127.0.0.1", port=0, data_dir=self.base / "rt", auth_enabled=True)
+        self.srv.start_background()
+
+    def tearDown(self) -> None:
+        self.srv.close()
+        self.tmp.cleanup()
+
+    def test_static_webui_served_and_traversal_blocked(self) -> None:
+        # Root & static assets load without auth token so browser can display login modal
+        for path, needle in (
+            ("/", "HumanLoop Bridge"),
+            ("/static/app.js", "hlb_token"),
+            ("/static/style.css", "--primary"),
+        ):
+            with urllib.request.urlopen(self.srv.base_url + path, timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+                body = resp.read().decode("utf-8")
+                self.assertIn(needle, body)
+
+        # Path traversal must be rejected
+        try:
+            urllib.request.urlopen(self.srv.base_url + "/static/../server.py", timeout=5)
+            self.fail("expected HTTPError for traversal path")
+        except urllib.error.HTTPError as exc:
+            self.assertIn(exc.code, (400, 404))
+
+    def test_node_cordis_plugin_starts_and_disposes_server(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+
+        # Validate JS syntax across plugin and frontend
+        for js_file in (ROOT / "lib" / "index.js", ROOT / "lib" / "mcp-stdio.mjs", ROOT / "static" / "app.js"):
+            chk = subprocess.run([node, "--check", str(js_file)], capture_output=True, text=True)
+            self.assertEqual(chk.returncode, 0, msg=chk.stderr)
+
+        # Dynamically invoke apply(ctx, config) on a free ephemeral port and verify health + clean dispose
+        port = _free_port()
+        data_dir = self.base / "plugin-rt"
+        script = f"""
+import {{ apply }} from {json.dumps((ROOT / "lib" / "index.js").as_uri())};
+const cleanups = [];
+const ctx = {{ effect(fn) {{ cleanups.push(fn()); }} }};
+apply(ctx, {{ host: '127.0.0.1', port: {port}, dataDir: {json.dumps(str(data_dir))}, localLoopbackNoAuth: true }});
+
+let healthy = false;
+for (let i = 0; i < 40; i++) {{
+  try {{
+    const r = await fetch('http://127.0.0.1:{port}/api/health');
+    if (r.ok) {{
+      const j = await r.json();
+      if (j.ok === true && j.auth_required === false) {{
+        healthy = true;
+        break;
+      }}
+    }}
+  }} catch (_) {{}}
+  await new Promise(r => setTimeout(r, 100));
+}}
+for (const c of cleanups) c();
+if (!healthy) {{
+  console.error('plugin failed to start server');
+  process.exit(1);
+}}
+console.log('PLUGIN_SMOKE_OK');
+"""
+        proc = subprocess.run([node, "--input-type=module", "-e", script], capture_output=True, text=True, timeout=15)
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr + proc.stdout)
+        self.assertIn("PLUGIN_SMOKE_OK", proc.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

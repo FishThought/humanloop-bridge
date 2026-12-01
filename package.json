@@ -1,0 +1,27 @@
+{
+  "name": "dsh-plugin-humanloop-bridge",
+  "version": "0.1.0",
+  "description": "HumanLoop Bridge: Universal semantic breakpoint, objective evidence, and cold-start branch debugger for DeepSeek Harness (dsh), Claude Code, and Codex CLI.",
+  "type": "module",
+  "main": "./lib/index.js",
+  "bin": {
+    "humanloop-mcp-stdio": "./lib/mcp-stdio.mjs"
+  },
+  "engines": {
+    "node": ">=18.0.0",
+    "dsh": ">=0.2.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "mcp",
+    "agent-debugger",
+    "human-in-the-loop"
+  ],
+  "license": "MIT"
+}
