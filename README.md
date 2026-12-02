@@ -11,7 +11,7 @@
 
 ## 一、`dsh` 用户一键安装（支持 Gitee / GitHub）
 
-前置要求：本机已装 `dsh`（自带 Node.js）与 Python 3.10+。
+前置要求：本机已装 `dsh`（自带 Node.js）与 Python 3.8+。
 
 在终端执行（或直接在 `dsh` 对话框里让它执行）：
 
@@ -26,14 +26,13 @@ dsh plugin --profile web add "https://gitee.com/fishc_124/humanloop-bridge.git"
 3. 在 `dsh` 里对 Agent 说：
    > 请先调用 `hl_attach(workspace_dir="<当前项目路径>")`，每个阶段完成后调用 `hl_checkpoint` 等待我审阅放行。
 
-### 可选：为项目启用 `Pre/PostToolUse` 硬拦截与实时工具轨迹
+### 工具实时计步与防逃逸硬锁
 
-- **推荐方式（Web UI 一键生成，免找路径）**：
+- **`dsh` 插件用户（零配置自动生效）**：`v0.1.4+` 的 Cordis 插件入口（`lib/index.js`）直接挂载 `dsh` 原生 `ctx.on("tools/execute")` 拦截链，无需安装额外 Hook 插件或手工改 `cordis.patch.yml`，安装插件重启后即在所有工作区自动启用实时计步与手动/自动断点硬锁。
+- **Claude Code / Codex CLI 或外接 Hook 场景（Web UI 一键生成）**：
   1. 在 `http://127.0.0.1:8766` 选中目标会话，点击右上角 **「⚙ 生成 Hook 配置」** → **「一键生成」**；
-  2. 服务端自动使用当前运行的插件路径与 Python 解释器在项目目录写出 `.humanloop/hooks.json` 与仅含 Hook 的 `.humanloop/cordis-hooks-only.patch.yml`（不重复添加 MCP）；
-  3. 点击 **「复制指令」** 直接发给 `dsh` 自动合并进当前 profile，或手动复制 YAML 片段，重启 `dsh` 即可启用：
-     - `PostToolUse` 实时工具轨迹采集；
-     - `PreToolUse` `exit(2)` 防逃逸硬锁（暂停期间或手动下断点时自动拦停其他工具）。
+  2. 服务端自动使用当前运行的插件路径与 Python 解释器在项目目录写出 `.humanloop/hooks.json` 与 `.humanloop/cordis-hooks-only.patch.yml`；
+  3. 配合 `hook_client.py` 启用 `PostToolUse` 实时轨迹采集与 `PreToolUse` `exit(2)` 硬锁。
 - **行为轨迹日志导入**：切到 Web UI **「行为轨迹」** Tab，点击 **「扫描日志」** 自动发现本机最近的 `session.jsonl.zstd`（支持 `%USERPROFILE%` / `~` 环境变量与引号路径展开），选中后点 **「导入 DSH 日志」** 即可。
 - **命令行方式**（独立仓库或脚本场景）：
   ```bash

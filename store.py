@@ -59,10 +59,18 @@ READONLY_TOOLS = frozenset({
     "search",
     "web_search",
     "search_web",
+    "web_fetch",
     "todoread",
     "todowrite",
+    "todo_write",
     "list_resources",
+    "list_mcp_resources",
     "read_resource",
+    "job_list",
+    "job_output",
+    "working_directory",
+    "get_goal",
+    "present",
     "skill",
 })
 

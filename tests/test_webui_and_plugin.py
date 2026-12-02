@@ -105,6 +105,93 @@ console.log('PLUGIN_SMOKE_OK');
         self.assertEqual(proc.returncode, 0, msg=proc.stderr + proc.stdout)
         self.assertIn("PLUGIN_SMOKE_OK", proc.stdout)
 
+    def test_node_cordis_native_tools_execute_hook_and_hard_lock(self) -> None:
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+
+        # Start a local loopback no-auth server and test lib/index.js ctx.on('tools/execute')
+        srv_no_auth = BridgeServer(host="127.0.0.1", port=0, data_dir=self.base / "rt-native", auth_enabled=False)
+        srv_no_auth.start_background()
+        try:
+            port = srv_no_auth.port
+            ws = self.base / "native-ws"
+            ws.mkdir()
+            script = f"""
+import {{ apply }} from {json.dumps((ROOT / "lib" / "index.js").as_uri())};
+const handlers = {{}};
+const ctx = {{
+  on(event, fn) {{ handlers[event] = fn; }},
+  effect() {{}},
+}};
+apply(ctx, {{
+  host: '127.0.0.1',
+  port: {port},
+  autoStart: false,
+  localLoopbackNoAuth: true,
+}});
+const hook = handlers['tools/execute'];
+if (typeof hook !== 'function') {{
+  console.error('missing tools/execute listener');
+  process.exit(1);
+}}
+const fakeAgent = {{ session: {{ id: 'dsh-native-sess-1', header: {{ id: 'dsh-native-sess-1', cwd: {json.dumps(str(ws))} }} }} }};
+
+// 1. Read-only tool -> allowed & counted as readonly
+let nextCalls = 0;
+const r1 = await hook({{ name: 'read', arguments: {{ path: 'a.py' }}, agent: fakeAgent }}, async () => {{
+  nextCalls += 1;
+  return {{ content: [{{ type: 'text', text: 'ok' }}], isError: false }};
+}});
+if (r1.isError || nextCalls !== 1) process.exit(2);
+
+// 2. Exec tool -> allowed & counted as action op
+const r2 = await hook({{ name: 'pwsh', arguments: {{ command: 'echo 1' }}, agent: fakeAgent }}, async () => {{
+  nextCalls += 1;
+  return {{ content: [{{ type: 'text', text: '1' }}], isError: false }};
+}});
+if (r2.isError || nextCalls !== 2) process.exit(3);
+
+// Check counters via API
+const listRes = await (await fetch('http://127.0.0.1:{port}/api/sessions')).json();
+const sess = listRes.sessions.find((s) => s.external_session_id === 'dsh-native-sess-1');
+if (!sess || sess.breakpoint.readonly_ops_since_card !== 1 || sess.breakpoint.ops_since_card !== 1) {{
+  console.error('unexpected counters', sess);
+  process.exit(4);
+}}
+
+// 3. Request manual pause -> pwsh must be blocked without invoking next()
+await fetch(`http://127.0.0.1:{port}/api/sessions/${{sess.session_id}}/pause`, {{
+  method: 'POST',
+  headers: {{ 'Content-Type': 'application/json' }},
+  body: JSON.stringify({{ reason: 'native-lock-test' }}),
+}});
+const blocked = await hook({{ name: 'pwsh', arguments: {{ command: 'echo blocked' }}, agent: fakeAgent }}, async () => {{
+  nextCalls += 1;
+  return {{ content: [{{ type: 'text', text: 'SHOULD_NOT_RUN' }}], isError: false }};
+}});
+if (!blocked.isError || nextCalls !== 2 || !blocked.content[0].text.includes('native-lock-test')) {{
+  console.error('hard lock failed', blocked, nextCalls);
+  process.exit(5);
+}}
+
+// 4. HumanLoop MCP tool must still pass through while paused
+const allowedHl = await hook({{ name: 'mcp__humanloop__hl_checkpoint', arguments: {{}}, agent: fakeAgent }}, async () => {{
+  nextCalls += 1;
+  return {{ content: [{{ type: 'text', text: 'checkpoint-ok' }}], isError: false }};
+}});
+if (allowedHl.isError || nextCalls !== 3) {{
+  console.error('hl_checkpoint should pass', allowedHl, nextCalls);
+  process.exit(6);
+}}
+console.log('NATIVE_CORDIS_HOOK_OK');
+"""
+            proc = subprocess.run([node, "--input-type=module", "-e", script], capture_output=True, text=True, timeout=15)
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr + proc.stdout)
+            self.assertIn("NATIVE_CORDIS_HOOK_OK", proc.stdout)
+        finally:
+            srv_no_auth.close()
+
     def test_api_discover_logs_and_init_dsh_hooks(self) -> None:
         token = self.srv.app.auth_token
         assert token is not None
