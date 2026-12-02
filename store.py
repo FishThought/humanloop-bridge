@@ -76,6 +76,10 @@ EXEC_TOOLS = frozenset({
     "sh",
     "zsh",
     "python",
+    "pwsh",
+    "powershell",
+    "cmd",
+    "cmd.exe",
 })
 
 WRITE_TOOLS = frozenset({
@@ -155,7 +159,15 @@ def _atomic_write_bytes(path: Path, data: bytes, mode: int = 0o600) -> None:
             fh.write(data)
             fh.flush()
             os.fsync(fh.fileno())
-        os.replace(tmp, path)
+        max_attempts = 8 if os.name == "nt" else 1
+        for attempt in range(max_attempts):
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError:
+                if attempt + 1 >= max_attempts:
+                    raise
+                time.sleep(0.01 * (attempt + 1))
     finally:
         if tmp.exists():
             try:
@@ -655,23 +667,39 @@ class BridgeStore:
     # ---------- Events ----------
 
     def append_event(self, sid: str, event_type: str, payload: dict[str, Any]) -> dict[str, Any]:
+        return self.append_events(sid, [(event_type, payload)])[0]
+
+    def append_events(
+        self,
+        sid: str,
+        items: list[tuple[str, dict[str, Any]]],
+    ) -> list[dict[str, Any]]:
+        if not items:
+            return []
         with self.lock:
             meta = self.get_session(sid)
             seq = int(meta.get("next_seq", 1))
-            event = {
-                "event_id": f"ev-{seq:06d}",
-                "seq": seq,
-                "ts": utc_now(),
-                "type": event_type,
-                "payload": payload,
-            }
+            now = utc_now()
+            created: list[dict[str, Any]] = []
+            lines: list[str] = []
+            for event_type, payload in items:
+                event = {
+                    "event_id": f"ev-{seq:06d}",
+                    "seq": seq,
+                    "ts": now,
+                    "type": event_type,
+                    "payload": payload,
+                }
+                created.append(event)
+                lines.append(json.dumps(event, ensure_ascii=False) + "\n")
+                seq += 1
             ev_path = self._events_path(sid)
             with ev_path.open("a", encoding="utf-8") as fh:
-                fh.write(json.dumps(event, ensure_ascii=False) + "\n")
+                fh.writelines(lines)
                 fh.flush()
-            meta["next_seq"] = seq + 1
+            meta["next_seq"] = seq
             self._save_meta_locked(meta)
-            return event
+            return created
 
     def read_events(
         self,

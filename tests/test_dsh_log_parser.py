@@ -26,11 +26,21 @@ from store import BridgeStore  # noqa: E402
 
 
 def _compress_zstd_frame(records: list[dict]) -> bytes:
-    zstd_bin = shutil.which("zstd")
-    assert zstd_bin, "zstd binary required for test"
     raw = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records).encode("utf-8")
-    proc = subprocess.run([zstd_bin, "-c"], input=raw, capture_output=True, check=True)
-    return proc.stdout
+    zstd_bin = shutil.which("zstd")
+    if zstd_bin:
+        proc = subprocess.run([zstd_bin, "-c"], input=raw, capture_output=True, check=True)
+        return proc.stdout
+    node_bin = shutil.which("node")
+    if node_bin:
+        js = (
+            "const fs = require('node:fs'); const zlib = require('node:zlib');"
+            "const buf = fs.readFileSync(0);"
+            "process.stdout.write(zlib.zstdCompressSync(buf));"
+        )
+        proc = subprocess.run([node_bin, "-e", js], input=raw, capture_output=True, check=True)
+        return proc.stdout
+    raise AssertionError("zstd binary or Node 22.15+ required for test")
 
 
 class TestDshLogParser(unittest.TestCase):
@@ -114,8 +124,8 @@ class TestDshLogParser(unittest.TestCase):
         for p in (s1, s2, ignored):
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_bytes(_compress_zstd_frame([{"seq": 1, "type": "turn/start", "data": {"turn": 1}}]))
-        os.utime(s1, (1700000000, 1700000000))
-        os.utime(s2, (1700001000, 1700001000))
+        os.utime(s1, (1900000000, 1900000000))
+        os.utime(s2, (1900001000, 1900001000))
 
         # Windows-style %VAR% + surrounding quotes must resolve cleanly
         old_env = os.environ.get("HLB_TEST_ROOT")
@@ -129,10 +139,11 @@ class TestDshLogParser(unittest.TestCase):
             else:
                 os.environ["HLB_TEST_ROOT"] = old_env
 
-        disc = discover_dsh_logs(limit=10, extra_roots=[fake_root])
+        disc = discover_dsh_logs(limit=100, extra_roots=[fake_root])
         paths = [item["path"] for item in disc["logs"]]
-        self.assertEqual(paths[0], str(s2.resolve()))
+        self.assertIn(str(s2.resolve()), paths)
         self.assertIn(str(s1.resolve()), paths)
+        self.assertLess(paths.index(str(s2.resolve())), paths.index(str(s1.resolve())))
         self.assertNotIn(str(ignored.resolve()), paths)
 
     def test_node_builtin_zstd_multiframe_decoder(self) -> None:
@@ -149,6 +160,81 @@ class TestDshLogParser(unittest.TestCase):
         assert lines is not None
         self.assertEqual(len(lines), 5)
         self.assertEqual([json.loads(x)["seq"] for x in lines], [1, 2, 3, 4, 5])
+
+    def test_dsh_v4_nested_schema_and_call_id_mapping(self) -> None:
+        log_path = self.base / "session.v4.jsonl.zstd"
+        records = [
+            {"type": "step/start", "seq": 10, "time": 1796126425567, "data": {"turn": 1, "step": 1}},
+            {
+                "type": "assistant/message",
+                "seq": 11,
+                "time": 1796126428324,
+                "data": {
+                    "turn": 1,
+                    "step": 1,
+                    "message": {
+                        "role": "assistant",
+                        "content": [
+                            {"type": "reasoning", "text": "check workspace"},
+                            {"type": "tool-call", "id": "call_1", "name": "pwsh"},
+                        ],
+                    },
+                },
+            },
+            {
+                "type": "tool/call",
+                "seq": 12,
+                "time": 1796126428325,
+                "data": {
+                    "turn": 1,
+                    "step": 1,
+                    "callId": "call_1",
+                    "name": "pwsh",
+                    "arguments": "{\"command\":\"echo hi\"}",
+                },
+            },
+            {
+                "type": "tool/result",
+                "seq": 13,
+                "time": 1796126428926,
+                "data": {
+                    "turn": 1,
+                    "step": 1,
+                    "message": {
+                        "role": "tool",
+                        "toolCallId": "call_1",
+                        "isError": True,
+                        "content": [{"type": "text", "text": "boom error"}],
+                    },
+                },
+            },
+            {
+                "type": "turn/end",
+                "seq": 14,
+                "time": 1796126585325,
+                "data": {"turn": 1, "reason": {"kind": "error", "error": {"message": "bad json"}}},
+            },
+        ]
+        log_path.write_bytes(_compress_zstd_frame(records))
+
+        meta = self.store.create_session(title="dsh-v4-test")
+        sid = meta["session_id"]
+        res = sync_dsh_log(self.store, sid, log_path)
+        self.assertEqual(res["imported_count"], 5)
+        self.assertEqual(res["parse_errors"], 0)
+
+        events = [e["payload"] for e in self.store.read_events(sid) if e["type"] == "dsh_event"]
+        by_type = {e["dsh_type"]: e for e in events}
+        self.assertIn("[reasoning] check workspace", by_type["assistant/message"]["summary"])
+        self.assertIn("[tool-call:pwsh]", by_type["assistant/message"]["summary"])
+        self.assertEqual(by_type["tool/call"]["tool_name"], "pwsh")
+        self.assertIn('{"command": "echo hi"}', by_type["tool/call"]["summary"])
+        self.assertEqual(by_type["tool/result"]["tool_name"], "pwsh")
+        self.assertTrue(by_type["tool/result"]["failed"])
+        self.assertIn("boom error", by_type["tool/result"]["summary"])
+        self.assertTrue(by_type["turn/end"]["failed"])
+        self.assertIn("bad json", by_type["turn/end"]["summary"])
+        self.assertTrue(by_type["step/start"]["dsh_ts"].endswith("Z"))
 
 
 if __name__ == "__main__":

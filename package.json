@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-humanloop-bridge",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "HumanLoop Bridge: Universal semantic breakpoint, objective evidence, and cold-start branch debugger for DeepSeek Harness (dsh), Claude Code, and Codex CLI.",
   "type": "module",
   "main": "./lib/index.js",

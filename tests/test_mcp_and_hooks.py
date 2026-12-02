@@ -91,9 +91,10 @@ class TestMcpAndHooks(unittest.TestCase):
         )
 
     def test_auth_and_mcp_streamable_http_protocol(self) -> None:
-        # auth.token must be 0600
-        mode = stat.S_IMODE((self.data_dir / "auth.token").stat().st_mode)
-        self.assertEqual(mode, 0o600)
+        # auth.token must be 0600 on POSIX
+        if os.name != "nt":
+            mode = stat.S_IMODE((self.data_dir / "auth.token").stat().st_mode)
+            self.assertEqual(mode, 0o600)
 
         # Unauthenticated request rejected with 401
         status, _, _ = self._req("GET", "/api/sessions", with_auth=False)

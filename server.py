@@ -20,7 +20,7 @@ from dsh_log_parser import discover_dsh_logs, sync_dsh_log
 from mcp_protocol import McpHandler
 from store import BridgeStore
 
-SERVER_VERSION = "0.1.2"
+SERVER_VERSION = "0.1.3"
 MAX_BODY_BYTES = 16 * 1024 * 1024
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 STATIC_TYPES = {

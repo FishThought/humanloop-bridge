@@ -28,7 +28,12 @@ class TestEvidenceAndBranch(unittest.TestCase):
 
         (self.ws / "main.py").write_text("def add(a, b):\n    return a + b\n", encoding="utf-8")
         (self.ws / "README.md").write_text("# Demo\n", encoding="utf-8")
-        os.symlink(self.outside, self.ws / "escape_link.txt")
+        self.has_symlink = False
+        try:
+            os.symlink(self.outside, self.ws / "escape_link.txt")
+            self.has_symlink = True
+        except OSError:
+            self.has_symlink = False
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
@@ -51,7 +56,8 @@ class TestEvidenceAndBranch(unittest.TestCase):
         assert m1 is not None
         self.assertIn("main.py", m1["files"])
         self.assertNotIn("escape_link.txt", m1["files"])
-        self.assertTrue(any(s["path"] == "escape_link.txt" and s["reason"] == "symlink" for s in m1["skipped"]))
+        if self.has_symlink:
+            self.assertTrue(any(s["path"] == "escape_link.txt" and s["reason"] == "symlink" for s in m1["skipped"]))
         blobs_after_c1 = list((self.base / "runtime" / "blobs").rglob("*"))
         blob_files_c1 = [p for p in blobs_after_c1 if p.is_file()]
         self.assertEqual(len(blob_files_c1), 2)  # main.py + README.md

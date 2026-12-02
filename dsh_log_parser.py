@@ -292,36 +292,136 @@ def read_dsh_log_lines(path: Path | str) -> list[str]:
     return lines
 
 
-def normalize_dsh_record(record: dict[str, Any], line_no: int) -> dict[str, Any]:
+def _format_dsh_ts(raw_ts: Any) -> str:
+    if isinstance(raw_ts, (int, float)) and not isinstance(raw_ts, bool):
+        secs = float(raw_ts) / 1000.0 if abs(float(raw_ts)) > 1e11 else float(raw_ts)
+        try:
+            return datetime.fromtimestamp(secs, tz=timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+        except (OSError, OverflowError, ValueError):
+            return utc_now()
+    if isinstance(raw_ts, str) and raw_ts.strip():
+        return raw_ts.strip()
+    return utc_now()
+
+
+def _extract_content_text(content: Any) -> str:
+    if isinstance(content, str):
+        return content.strip()
+    if isinstance(content, list):
+        parts: list[str] = []
+        for block in content:
+            if isinstance(block, str):
+                if block.strip():
+                    parts.append(block.strip())
+                continue
+            if not isinstance(block, dict):
+                continue
+            btype = str(block.get("type") or "")
+            text = block.get("text")
+            if isinstance(text, str) and text.strip():
+                if btype == "reasoning":
+                    parts.append(f"[reasoning] {text.strip()}")
+                else:
+                    parts.append(text.strip())
+            elif btype == "tool-call":
+                cname = block.get("name") or ""
+                if cname:
+                    parts.append(f"[tool-call:{cname}]")
+        return " ".join(parts).strip()
+    return ""
+
+
+def normalize_dsh_record(
+    record: dict[str, Any],
+    line_no: int,
+    *,
+    call_name_by_id: Optional[dict[str, str]] = None,
+) -> dict[str, Any]:
     """Normalize a raw dsh SessionEvent JSON object into a canonical bridge event payload."""
     dsh_type = str(record.get("type") or record.get("event") or record.get("kind") or "unknown")
     dsh_seq = record.get("seq", line_no)
-    ts = record.get("ts") or record.get("timestamp") or record.get("time") or utc_now()
+    ts = _format_dsh_ts(record.get("ts") or record.get("timestamp") or record.get("time"))
     data = record.get("data") if isinstance(record.get("data"), dict) else record
+    msg = data.get("message") if isinstance(data.get("message"), dict) else {}
 
     summary = ""
     tool_name = None
     failed = False
 
     if dsh_type in ("turn/start", "turn/end"):
-        summary = f"{dsh_type} turn={data.get('turn', '')} reason={data.get('reason', '')}".strip()
+        raw_reason = data.get("reason", "")
+        if isinstance(raw_reason, dict):
+            kind = str(raw_reason.get("kind") or "")
+            err_obj = raw_reason.get("error")
+            err_msg = err_obj.get("message") if isinstance(err_obj, dict) else err_obj
+            if err_msg:
+                reason_str = f"{kind}: {str(err_msg)[:180]}".strip(": ")
+                failed = True
+            else:
+                reason_str = kind or json.dumps(raw_reason, ensure_ascii=False)[:180]
+                if kind == "error":
+                    failed = True
+        else:
+            reason_str = str(raw_reason or "")
+        summary = f"{dsh_type} turn={data.get('turn', '')} reason={reason_str}".strip()
+    elif dsh_type in ("step/start", "step/end"):
+        summary = f"{dsh_type} turn={data.get('turn', '')} step={data.get('step', '')}".strip()
     elif dsh_type in ("user/message", "assistant/message"):
-        content = data.get("content") or data.get("text") or ""
-        if isinstance(content, list):
-            content = " ".join(
-                str(b.get("text", "")) for b in content if isinstance(b, dict)
-            )
-        summary = str(content).strip()[:300]
+        raw_content = data.get("content") or data.get("text") or msg.get("content") or msg.get("text") or ""
+        summary = _extract_content_text(raw_content)[:300]
     elif dsh_type == "tool/call":
         tool_name = str(data.get("name") or data.get("tool") or data.get("tool_name") or "")
-        args = data.get("arguments") or data.get("input") or data.get("args") or {}
-        summary = f"call {tool_name}: {json.dumps(args, ensure_ascii=False)[:240]}"
+        call_id = str(data.get("callId") or data.get("call_id") or data.get("id") or "")
+        if call_name_by_id is not None and call_id and tool_name:
+            call_name_by_id[call_id] = tool_name
+        raw_args = data.get("arguments")
+        if raw_args is None:
+            raw_args = data.get("input") or data.get("args") or {}
+        if isinstance(raw_args, str):
+            try:
+                parsed_args = json.loads(raw_args)
+                args_str = json.dumps(parsed_args, ensure_ascii=False)
+            except ValueError:
+                args_str = raw_args
+        else:
+            args_str = json.dumps(raw_args, ensure_ascii=False)
+        summary = f"call {tool_name}: {args_str[:240]}"
     elif dsh_type == "tool/result":
-        tool_name = str(data.get("name") or data.get("tool") or data.get("tool_name") or "")
+        call_id = str(
+            data.get("callId")
+            or data.get("call_id")
+            or msg.get("toolCallId")
+            or (msg.get("source") or {}).get("callId")
+            or ""
+        )
+        tool_name = str(
+            data.get("name")
+            or data.get("tool")
+            or data.get("tool_name")
+            or msg.get("toolName")
+            or (call_name_by_id.get(call_id, "") if call_name_by_id and call_id else "")
+        )
         exit_code = data.get("exit_code") if isinstance(data.get("exit_code"), int) else None
-        failed = bool(data.get("is_error") or data.get("error") or (exit_code is not None and exit_code != 0))
-        out = data.get("output") or data.get("result") or data.get("content") or data.get("error") or ""
-        summary = f"result {tool_name} failed={failed}: {str(out)[:240]}"
+        failed = bool(
+            data.get("is_error")
+            or data.get("isError")
+            or data.get("error")
+            or msg.get("isError")
+            or msg.get("is_error")
+            or msg.get("error")
+            or (exit_code is not None and exit_code != 0)
+        )
+        raw_out = (
+            data.get("output")
+            or data.get("result")
+            or data.get("content")
+            or data.get("error")
+            or msg.get("content")
+            or msg.get("text")
+            or ""
+        )
+        out_text = _extract_content_text(raw_out) if isinstance(raw_out, (str, list)) else str(raw_out)
+        summary = f"result {tool_name} failed={failed}: {out_text[:240]}"
     elif dsh_type.startswith("compaction/"):
         summary = str(data.get("summary") or data.get("reason") or dsh_type)[:300]
     elif dsh_type.startswith("hook/"):
@@ -334,7 +434,7 @@ def normalize_dsh_record(record: dict[str, Any], line_no: int) -> dict[str, Any]
         "dsh_type": dsh_type,
         "dsh_ts": ts,
         "line_no": line_no,
-        "tool_name": tool_name,
+        "tool_name": tool_name or None,
         "failed": failed,
         "summary": summary,
     }
@@ -386,9 +486,9 @@ def sync_dsh_log(store: BridgeStore, sid: str, log_path: Path | str) -> dict[str
         reset_detected = True
         start_idx = 0
 
+    batch: list[tuple[str, dict[str, Any]]] = []
     if reset_detected:
-        store.append_event(
-            sid,
+        batch.append((
             "dsh_log_reset",
             {
                 "path": p_str,
@@ -397,7 +497,20 @@ def sync_dsh_log(store: BridgeStore, sid: str, log_path: Path | str) -> dict[str
                 "previous_size": prev_size,
                 "current_size": size,
             },
-        )
+        ))
+
+    call_name_by_id: dict[str, str] = {}
+    for idx in range(0, start_idx):
+        try:
+            prev_obj = json.loads(lines[idx])
+        except ValueError:
+            continue
+        if isinstance(prev_obj, dict) and prev_obj.get("type") == "tool/call":
+            pdata = prev_obj.get("data") if isinstance(prev_obj.get("data"), dict) else prev_obj
+            cid = str(pdata.get("callId") or pdata.get("call_id") or pdata.get("id") or "")
+            tname = str(pdata.get("name") or pdata.get("tool") or pdata.get("tool_name") or "")
+            if cid and tname:
+                call_name_by_id[cid] = tname
 
     imported = 0
     parse_errors = 0
@@ -411,11 +524,13 @@ def sync_dsh_log(store: BridgeStore, sid: str, log_path: Path | str) -> dict[str
         except ValueError:
             parse_errors += 1
             continue
-        norm = normalize_dsh_record(obj, idx + 1)
-        store.append_event(sid, "dsh_event", norm)
+        norm = normalize_dsh_record(obj, idx + 1, call_name_by_id=call_name_by_id)
+        batch.append(("dsh_event", norm))
         imported += 1
 
     with store.lock:
+        if batch:
+            store.append_events(sid, batch)
         meta = store.get_session(sid)
         meta["transcript_path"] = p_str
         sync_info = dict(meta.get("dsh_log_sync") or {})
