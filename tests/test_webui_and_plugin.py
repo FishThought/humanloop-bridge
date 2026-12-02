@@ -105,12 +105,12 @@ console.log('PLUGIN_SMOKE_OK');
         self.assertEqual(proc.returncode, 0, msg=proc.stderr + proc.stdout)
         self.assertIn("PLUGIN_SMOKE_OK", proc.stdout)
 
-    def test_node_cordis_native_tools_execute_hook_and_hard_lock(self) -> None:
+    def test_node_cordis_native_tools_pre_execute_and_result_hooks(self) -> None:
         node = shutil.which("node")
         if not node:
             self.skipTest("node not installed")
 
-        # Start a local loopback no-auth server and test lib/index.js ctx.on('tools/execute')
+        # Start a local loopback no-auth server and test lib/index.js official dsh tools/pre-execute & tools/result hooks
         srv_no_auth = BridgeServer(host="127.0.0.1", port=0, data_dir=self.base / "rt-native", auth_enabled=False)
         srv_no_auth.start_background()
         try:
@@ -130,29 +130,33 @@ apply(ctx, {{
   autoStart: false,
   localLoopbackNoAuth: true,
 }});
-const hook = handlers['tools/execute'];
-if (typeof hook !== 'function') {{
-  console.error('missing tools/execute listener');
+const preHook = handlers['tools/pre-execute'];
+const resultHook = handlers['tools/result'];
+if (typeof preHook !== 'function' || typeof resultHook !== 'function') {{
+  console.error('missing tools/pre-execute or tools/result listener', Object.keys(handlers));
   process.exit(1);
 }}
+if (handlers['tools/execute']) {{
+  console.error('should not wrap tools/execute directly');
+  process.exit(11);
+}}
 const fakeAgent = {{ session: {{ id: 'dsh-native-sess-1', header: {{ id: 'dsh-native-sess-1', cwd: {json.dumps(str(ws))} }} }} }};
+const allowNext = () => Promise.resolve({{ kind: 'allow' }});
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// 1. Read-only tool -> allowed & counted as readonly
-let nextCalls = 0;
-const r1 = await hook({{ name: 'read', arguments: {{ path: 'a.py' }}, agent: fakeAgent }}, async () => {{
-  nextCalls += 1;
-  return {{ content: [{{ type: 'text', text: 'ok' }}], isError: false }};
-}});
-if (r1.isError || nextCalls !== 1) process.exit(2);
+// 1. Read-only tool -> allowed & counted via tools/result
+const exec1 = {{ name: 'read', arguments: {{ path: 'a.py' }}, agent: fakeAgent }};
+const g1 = await preHook(exec1, allowNext);
+if (g1.kind !== 'allow') process.exit(2);
+resultHook(exec1, {{ content: [{{ type: 'text', text: 'ok' }}], isError: false }});
 
-// 2. Exec tool -> allowed & counted as action op
-const r2 = await hook({{ name: 'pwsh', arguments: {{ command: 'echo 1' }}, agent: fakeAgent }}, async () => {{
-  nextCalls += 1;
-  return {{ content: [{{ type: 'text', text: '1' }}], isError: false }};
-}});
-if (r2.isError || nextCalls !== 2) process.exit(3);
+// 2. Exec tool -> allowed & counted via tools/result
+const exec2 = {{ name: 'pwsh', arguments: {{ command: 'echo 1' }}, agent: fakeAgent }};
+const g2 = await preHook(exec2, allowNext);
+if (g2.kind !== 'allow') process.exit(3);
+resultHook(exec2, {{ content: [{{ type: 'text', text: '1' }}], isError: false }});
 
-// Check counters via API
+await wait(250);
 const listRes = await (await fetch('http://127.0.0.1:{port}/api/sessions')).json();
 const sess = listRes.sessions.find((s) => s.external_session_id === 'dsh-native-sess-1');
 if (!sess || sess.breakpoint.readonly_ops_since_card !== 1 || sess.breakpoint.ops_since_card !== 1) {{
@@ -160,28 +164,45 @@ if (!sess || sess.breakpoint.readonly_ops_since_card !== 1 || sess.breakpoint.op
   process.exit(4);
 }}
 
-// 3. Request manual pause -> pwsh must be blocked without invoking next()
+// 3. Request manual pause -> pwsh must return canonical dsh pre-execute deny decision
 await fetch(`http://127.0.0.1:{port}/api/sessions/${{sess.session_id}}/pause`, {{
   method: 'POST',
   headers: {{ 'Content-Type': 'application/json' }},
   body: JSON.stringify({{ reason: 'native-lock-test' }}),
 }});
-const blocked = await hook({{ name: 'pwsh', arguments: {{ command: 'echo blocked' }}, agent: fakeAgent }}, async () => {{
-  nextCalls += 1;
-  return {{ content: [{{ type: 'text', text: 'SHOULD_NOT_RUN' }}], isError: false }};
-}});
-if (!blocked.isError || nextCalls !== 2 || !blocked.content[0].text.includes('native-lock-test')) {{
-  console.error('hard lock failed', blocked, nextCalls);
+const exec3 = {{ name: 'pwsh', arguments: {{ command: 'echo blocked' }}, agent: fakeAgent }};
+let nextCalledOnBlock = false;
+const denied = await preHook(exec3, () => {{ nextCalledOnBlock = true; return allowNext(); }});
+if (
+  nextCalledOnBlock ||
+  denied.kind !== 'deny' ||
+  typeof denied.reason !== 'string' ||
+  !denied.reason.includes('native-lock-test') ||
+  !denied.reason.includes(sess.session_id) ||
+  denied.info?.code !== 'HUMANLOOP_BREAKPOINT'
+) {{
+  console.error('hard lock failed', denied, nextCalledOnBlock);
   process.exit(5);
 }}
 
-// 4. HumanLoop MCP tool must still pass through while paused
-const allowedHl = await hook({{ name: 'mcp__humanloop__hl_checkpoint', arguments: {{}}, agent: fakeAgent }}, async () => {{
-  nextCalls += 1;
-  return {{ content: [{{ type: 'text', text: 'checkpoint-ok' }}], isError: false }};
+// Simulate dsh-tools notifyResult after pre-execute denial -> must NOT increment consecutive_errors
+resultHook(exec3, {{
+  content: [{{ type: 'text', text: 'Error: ' + denied.reason }}],
+  isError: true,
+  error: {{ message: denied.reason, info: denied.info }},
 }});
-if (allowedHl.isError || nextCalls !== 3) {{
-  console.error('hl_checkpoint should pass', allowedHl, nextCalls);
+await wait(200);
+const sessAfterDeny = (await (await fetch(`http://127.0.0.1:{port}/api/sessions/${{sess.session_id}}`)).json()).session;
+if (sessAfterDeny.breakpoint.consecutive_errors !== 0 || sessAfterDeny.breakpoint.ops_since_card !== 1) {{
+  console.error('breakpoint denial polluted counters', sessAfterDeny.breakpoint);
+  process.exit(7);
+}}
+
+// 4. HumanLoop MCP tool must still pass through while paused
+const exec4 = {{ name: 'mcp__humanloop__hl_checkpoint', arguments: {{}}, agent: fakeAgent }};
+const allowedHl = await preHook(exec4, allowNext);
+if (allowedHl.kind !== 'allow') {{
+  console.error('hl_checkpoint should pass', allowedHl);
   process.exit(6);
 }}
 console.log('NATIVE_CORDIS_HOOK_OK');

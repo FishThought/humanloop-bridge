@@ -642,6 +642,22 @@ class BridgeStore:
                 bound_sid = self._mcp_session_bindings[mcp_session_id]
                 try:
                     meta = self.get_session(bound_sid)
+                    is_empty_placeholder = (
+                        not meta.get("workspace_dir")
+                        and not meta.get("external_session_id")
+                        and int(meta.get("card_count", 0)) == 0
+                        and int(meta.get("next_seq", 1)) <= 1
+                    )
+                    if is_empty_placeholder and canonical_ws:
+                        # Prefer an already-active session on this workspace (e.g. created by dsh tools/pre-execute)
+                        for existing in all_sessions:
+                            if (
+                                existing["session_id"] != bound_sid
+                                and existing.get("workspace_dir") == canonical_ws
+                                and existing.get("breakpoint", {}).get("status") != "finished"
+                            ):
+                                self._mcp_session_bindings[mcp_session_id] = existing["session_id"]
+                                return existing
                     if not canonical_ws or not meta.get("workspace_dir") or meta.get("workspace_dir") == canonical_ws:
                         if canonical_ws and not meta.get("workspace_dir"):
                             meta["workspace_dir"] = canonical_ws
@@ -803,8 +819,8 @@ class BridgeStore:
                     allow = False
                     cid = bp.get("active_checkpoint_id") or "current"
                     reason = (
-                        f"HumanLoop 断点审批中 (checkpoint={cid})。"
-                        f"请调用 hl_wait_decision(checkpoint_id='{cid}') 等待操作员放行，放行前禁止执行其他工具。"
+                        f"HumanLoop 断点审批中 (session_id='{sid}', checkpoint='{cid}')。"
+                        f"请调用 hl_wait_decision(session_id='{sid}', checkpoint_id='{cid}') 等待操作员放行，放行前禁止执行其他工具。"
                     )
                 elif bp.get("status") == "must_checkpoint" or bp.get("manual_pause_requested"):
                     bp["status"] = "must_checkpoint"
@@ -812,8 +828,8 @@ class BridgeStore:
                     self._save_meta_locked(meta)
                     allow = False
                     reason = (
-                        f"HumanLoop 已触发断点（原因：{why}）。"
-                        "请立即调用 hl_checkpoint 提交当前进展、客观结果与下一步计划。"
+                        f"HumanLoop 已触发断点（session_id='{sid}'，原因：{why}）。"
+                        f"请立即调用 hl_checkpoint(session_id='{sid}', ...) 提交当前进展、客观结果与下一步计划。"
                     )
 
         self.append_event(

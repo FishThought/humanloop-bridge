@@ -28,7 +28,7 @@ dsh plugin --profile web add "https://gitee.com/fishc_124/humanloop-bridge.git"
 
 ### 工具实时计步与防逃逸硬锁
 
-- **`dsh` 插件用户（零配置自动生效）**：`v0.1.4+` 的 Cordis 插件入口（`lib/index.js`）直接挂载 `dsh` 原生 `ctx.on("tools/execute")` 拦截链，无需安装额外 Hook 插件或手工改 `cordis.patch.yml`，安装插件重启后即在所有工作区自动启用实时计步与手动/自动断点硬锁。
+- **`dsh` 插件用户（零配置自动生效）**：`v0.1.5+` 的 Cordis 插件入口（`lib/index.js`）直接挂载 `dsh` 官方 `ctx.on("tools/pre-execute")` 策略门禁与 `ctx.on("tools/result")` 观察器，无需安装额外 Hook 插件或手工改 `cordis.patch.yml`，安装插件重启后即在所有工作区自动启用实时计步与手动/自动断点硬锁。
 - **Claude Code / Codex CLI 或外接 Hook 场景（Web UI 一键生成）**：
   1. 在 `http://127.0.0.1:8766` 选中目标会话，点击右上角 **「⚙ 生成 Hook 配置」** → **「一键生成」**；
   2. 服务端自动使用当前运行的插件路径与 Python 解释器在项目目录写出 `.humanloop/hooks.json` 与 `.humanloop/cordis-hooks-only.patch.yml`；
