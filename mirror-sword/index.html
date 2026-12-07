@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>水月 · 意图庭 · 青竹剑</title>
+<style>
+  html,body{height:100%;margin:0;overflow:hidden;background:#0b1120;color:#e2e8f0;font-family:system-ui,"Segoe UI","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+  #scene{position:fixed;inset:0;overflow:hidden}
+  #sky{position:absolute;inset:0;background:linear-gradient(180deg,#0b1120 0%,#1e293b 55%,#334155 100%)}
+  #sword{position:absolute;inset:0;width:100%;height:100%;display:block}
+  #nodes{position:absolute;inset:0;pointer-events:none}
+  .node{position:absolute;display:flex;align-items:center;gap:7px;padding:6px 10px;border-radius:10px;background:rgba(253,252,248,.92);border:1px solid rgba(255,255,255,.92);box-shadow:0 8px 20px rgba(15,23,32,.45);color:#1e293b;font-size:11.5px;line-height:1.35;white-space:nowrap;opacity:0;transition:opacity .5s ease,border-color .5s ease,transform .3s ease}
+  .node .t{font-size:11px}
+  .node.attempt::before{content:"";position:absolute;left:0;top:9px;bottom:9px;width:2px;border-radius:2px;background:rgba(31,111,84,.22)}
+  .node.blocked::before{background:#b45309}
+  .node.blocked{color:#7a5423}
+  .node .dot{width:5px;height:5px;border-radius:50%;background:rgba(31,111,84,.55);flex:none}
+  .node.fruitful::after{content:"";position:absolute;right:-3px;top:-3px;width:8px;height:8px;border-radius:50%;background:#7fa86f;box-shadow:0 0 8px 2px rgba(127,168,111,.6)}
+  #hud{position:fixed;left:max(26px,4vw);top:24px;pointer-events:none}
+  #hud .t{font-size:20px;letter-spacing:.30em;color:#cbe0d9;font-family:"Songti SC","STSong","SimSun",Georgia,serif}
+  #hud .s{margin-top:7px;font-size:8.5px;letter-spacing:.34em;color:#6e8b83}
+  #caption{position:fixed;left:max(26px,4vw);bottom:44px;max-width:min(52vw,640px);font-size:14.5px;line-height:1.95;color:#cbe0d9;font-family:"Songti SC","STSong","SimSun",Georgia,serif;text-shadow:0 1px 14px rgba(0,0,0,.8);opacity:0}
+  #caption.on{animation:capin .9s ease forwards}
+  @keyframes capin{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+  #caption .rule{display:block;width:26px;height:1px;background:rgba(143,208,168,.5);margin-bottom:11px}
+  #controls{position:fixed;right:max(24px,3.2vw);bottom:26px;display:flex;align-items:center;gap:12px;padding:9px 13px;border-radius:999px;background:rgba(15,23,32,.65);border:1px solid rgba(255,255,255,.12);box-shadow:0 14px 40px rgba(0,0,0,.4);backdrop-filter:blur(15px) saturate(1.1);opacity:0;transition:opacity .6s ease}
+  #controls.show{opacity:1}
+  #controls .lbl{font-size:9px;letter-spacing:.2em;color:#5f7f78;margin-right:3px}
+  #controls button{font:inherit;font-size:11px;padding:5px 9px;border-radius:999px;cursor:pointer;border:1px solid transparent;background:transparent;color:#8aa79f;transition:background .25s,color .25s,border-color .25s}
+  #controls button:hover{background:rgba(255,255,255,.1)}
+  #controls button.on{background:rgba(31,111,84,.9);color:#f8fafc}
+  #controls .sep{width:1px;height:16px;background:rgba(120,145,135,.3)}
+  #controls .act{font-size:10.5px;letter-spacing:.08em;border:1px solid rgba(120,145,135,.34)}
+</style>
+</head>
+<body>
+<div id="scene">
+  <div id="sky"></div>
+  <svg id="sword" xmlns="http://www.w3.org/2000/svg"></svg>
+  <div id="nodes"></div>
+</div>
+<header id="hud">
+  <div class="t">水月 · 意图庭 · 青竹剑</div>
+  <div class="s">SWORD INTENT GARDEN</div>
+</header>
+<footer id="caption"><span class="rule"></span><span class="txt"></span></footer>
+<div id="controls">
+  <div class="grp"><span class="lbl">节点</span><button id="btnNext" class="act">▶ 下一节</button><button id="btnReplay" class="act">↻ 重演</button></div>
+</div>
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const clamp = (v,a=0,b=1)=> v<a?a:v>b?b:v;
+const lerp = (a,b,t)=>a+(b-a)*t;
+const NS='http://www.w3.org/2000/svg';
+const mk=(tag,attrs)=>{const e=document.createElementNS(NS,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);return e;};
+
+/* 意图树数据：ROOT 在剑柄（上），子节点沿剑身向下生长 */
+const NODES=[
+  {id:'root',k:'root',t:'本次任务：让脚本跑通',x:0,y:0,b:-1,p:null},
+  {id:'p1',k:'phase',t:'定位脚本失败原因',x:0,y:.10,b:0,p:'root'},
+  {id:'a1',k:'attempt',t:'读日志与源码摸底',x:-.27,y:.26,b:0,p:'p1'},
+  {id:'c1',k:'cluster',t:'入口返回 403，原因待查',x:-.41,y:.42,b:0,p:'a1'},
+  {id:'c2',k:'cluster',t:'确认没有签名校验',x:-.15,y:.47,b:0,p:'a1'},
+  {id:'a2',k:'attempt',t:'试直连接口',x:.27,y:.30,b:0,p:'p1'},
+  {id:'c3',k:'cluster',t:'直连仍失败，方法不对',x:.41,y:.48,b:0,p:'a2',blocked:true},
+  {id:'p2',k:'phase',t:'改走浏览器路线',x:.02,y:.60,b:1,p:'p1'},
+  {id:'a3',k:'attempt',t:'抓真实登录握手',x:-.21,y:.75,b:1,p:'p2'},
+  {id:'c4',k:'cluster',t:'拿到 token，复现成功',x:-.35,y:.90,b:1,p:'a3',fruit:true}
+];
+const byId=id=>NODES.find(n=>n.id===id);
+let VW=0,VH=0,CX=0,BTOP=0,BBOT=0;
+function layout(){
+  VW=innerWidth;VH=innerHeight;CX=VW*0.5;BTOP=Math.round(VH*0.175);BBOT=Math.round(VH*0.935);
+  for(const n of NODES){n.X=CX+n.x*VW*0.5;n.y=BTOP+n.y*(BBOT-BTOP);}
+}
+function bez(a,b){const dy=b.Y-a.Y;return `M${a.X} ${a.Y} C${a.X} ${a.Y+dy*.46}, ${b.X} ${b.Y-dy*.46}, ${b.X} ${b.Y}`;}
+const svgTree=$('#sword');
+function buildTree(){
+  svgTree.replaceChildren();
+  const g=mk('g',{});svgTree.appendChild(g);
+  for(const n of NODES){
+    if(!n.p)continue;
+    const parent=byId(n.p);
+    const w=n.k==='phase'?7.5:n.k==='attempt'?3.4:1.8;
+    const el=mk('path',{d:bez(parent,n),fill:'none','stroke-width':w,'stroke-linecap':'round'});
+    el.style.stroke=n.dead?'#b45309':'#8fd0a8';
+    g.appendChild(el);n.el=el;n.len=el.getTotalLength();el.style.strokeDasharray=n.len;el.style.strokeDashoffset=n.len;
+  }
+  for(const n of NODES){
+    n.leaves=[];
+    if(n.k!=='cluster')continue;
+    for(let i=0;i<3;i++){
+      const a=(i-1)*0.7+(n.x<0?-0.2:0.2);
+      const e=mk('ellipse',{cx:n.X,cy:n.Y,rx:7.5,ry:3.1,fill:'var(--leaf)',transform:`rotate(${a*57} ${n.X} ${n.Y}) translate(0 ${-2-i})`,opacity:0,class:'leaf'});
+      g.appendChild(e);n.leaves.push(e);
+    }
+  }
+}
+function buildCards(){
+  $('#nodes').replaceChildren();
+  for(const n of NODES){
+    if(n.k==='root'){
+      const d=document.createElement('div');
+      d.className='node root';d.innerHTML='<span class="dot"></span><span>ROOT</span>';
+      d.style.transform='translate(-50%,-160%)';d.style.opacity='1';
+      $('#nodes').appendChild(d);n.cardEl=d;n.g=1;continue;
+    }
+    const d=document.createElement('div');
+    d.className='node '+n.k+(n.dead?' blocked':'')+(n.fruit?' fruitful':'');
+    d.innerHTML=(n.dead?'<span class="x">×</span>':'')+`<span>${n.t}</span>`+(n.k==='cluster'?'':'<span class="dot"></span>`);
+    d.style.opacity='0';$('#nodes').appendChild(d);n.cardEl=d;n.g=0;n.t0=undefined;
+  }
+}
+function placeCards(){
+  for(const n of NODES){
+    if(!n.cardEl)continue;
+    if(n.k==='root'){n.cardEl.style.left=n.X+'px';n.cardEl.style.top=n.Y+'px';continue;}
+    n.cardEl.style.left=n.X+'px';n.cardEl.style.top=n.Y+'px';
+    const off=n.k==='phase'||n.k==='attempt'?'translate(13px,-50%)':'translate(-50%,11px)';
+    n.cardEl.style.transform=off+` translateY(${(1-n.g)*5}px)`;
+  }
+}
+function revealBeat(b){
+  let i=0;
+  for(const n of NODES){if(n.b!==b)continue;n.t0=clock+0.3+i*0.42;i++;}
+}
+function growUpdate(){
+  for(const n of NODES){
+    if(!n.el)continue;
+    const g=n.t0===undefined?0:clamp((clock-n.t0)/0.95,0,1);n.g=g;
+    const e=g<1?1-Math.pow(1-g,3):1;
+    n.el.style.strokeDashoffset=n.len*(1-e);
+    if(n.leaves)for(let i=0;i<n.leaves.length;i++)n.leaves[i].style.opacity=clamp((e-.55)*2.2,0,n.dead?0.25:.62);
+    if(n.cardEl&&n.k!=='root'){
+      const off=n.k==='phase'||n.k==='attempt'?'translate(13px,-50%)':'translate(-50%,11px)';
+      n.cardEl.style.transform=off+` translateY(${(1-e)*5}px)`;n.cardEl.style.opacity=e;
+    }
+  }
+}
+let clock=0,bi=0,autoBeats=true;
+const BEATS=[
+  {t:0,cap:'① 春 · 晴　树从水面开始生长。白昼的池塘倒映天空，倒影之上是它本该有的样子。',run(){ revealBeat(0); }},
+  {t:13,cap:'② 夏 · 雨　连续报错三次，天色转阴，细雨落下，枝梢焦黑。',run(){ revealBeat(1); }},
+  {t:26,cap:'③ 断点　闸门落在下一个边界，树在此处停住。',run(){ S.gate=true; }},
+  {t:39,cap:'④ 落墨　你的指导像一滴墨：悬 → 落 → 散 → 染。四段回执全部落在真实投递上。',run(){ S.gate=false; revealBeat(2); }},
+  {t:53,cap:'⑤ 冬 · 雪　验收星落下来，结成青果。安静收束——这一趟走完了。',run(){ revealBeat(3); }}
+];
+function caption(txt){
+  const $cap=$('#caption'),$capTxt=$cap.querySelector('.txt');
+  $capTxt.textContent=txt;$cap.classList.remove('on');void $cap.offsetWidth;$cap.classList.add('on');
+}
+let last=0;
+function frame(now){
+  if(!last)last=now;
+  let dt=(now-last)/1000;last=now;dt=Math.min(dt,.05);
+  clock+=dt;
+  if(autoBeats){
+    while(bi<BEATS.length&&clock>=BEATS[bi].t){ BEATS[bi].run(); caption(BEATS[bi].cap); bi++; }
+  }
+  growUpdate();
+  requestAnimationFrame(frame);
+}
+function boot(){layout();buildTree();buildCards();placeCards();requestAnimationFrame(frame);}
+window.addEventListener('resize',()=>{layout();buildTree();buildCards();placeCards();growUpdate();});
+$('#btnReplay').addEventListener('click',()=>{location.href=location.pathname;});
+$('#btnNext').addEventListener('click',()=>{if(bi<BEATS.length){BEATS[bi].run();caption(BEATS[bi].cap);bi++;}});
+document.querySelectorAll('[data-season]').forEach(b=>{b.addEventListener('click',()=>{document.querySelectorAll('[data-season]').forEach(o=>o.classList.remove('on'));b.classList.add('on');});});
+
+boot();
+</script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>HumanLoop · 原始事件录像机</title><link rel="stylesheet" href="viewer.css"><script defer src="viewer.js"></script></head>
+<body>
+<aside class="brand"><div class="logo">H<span>↗</span></div><h1>HumanLoop</h1><p>RAW EVENT REPLAY</p><div class="tag">独立离线回放</div><p class="note">原始记录 → 后续事实蒸馏 → 后续语义翻译</p><div class="boundary">当前只回放已记录事件。<br>不执行历史工具；<br>不修改工作区；<br>不调用翻译模型。</div></aside>
+<main>
+<header><div><div class="eyebrow">原始数据 / 冻结前缀</div><h2>原始事件录像机</h2><p>按真实顺序看消息、调用、返回与后台任务。这里不是意图树。</p></div><span id="connection" class="pill">正在连接</span></header>
+<section class="transport panel">
+<div class="toolbar"><button id="play" class="primary">▶ 播放</button><button id="pause">Ⅱ 暂停</button><button id="next">下一事件 →</button><button id="step">下一模型步骤 ⇥</button><label>倍速 <select id="speed"><option>1</option><option>10</option><option>60</option></select></label><label>时间模式 <select id="mode"><option value="original">原始间隔</option><option value="compressed">压缩等待（上限 2 秒）</option></select></label></div>
+<div class="progress"><input id="scrub" type="range" min="-1" max="0" value="-1" aria-label="按原生序号跳转"><span id="position">尚未派发事件</span></div>
+<div class="toolbar secondary"><label>seq <input id="seekSeq" type="number" step="1"></label><button id="seek">跳转</button><label>原始毫秒时间戳 <input id="seekTime" type="number" step="1"></label><button id="seekTimeButton">按时间定位</button><label><input id="follow" type="checkbox" checked> 跟随游标</label><span id="generation"></span></div>
+<div id="banner" role="status">先点“下一事件”检查前缀，或播放整段记录。跳转只恢复状态，不会自动触发下游模型。</div>
+</section>
+<div id="error" role="alert" hidden></div>
+<section class="workspace">
+<article class="panel timeline"><div class="panelHead"><h3>已出现的记录</h3><span>最近 120 条</span></div><p class="small">可用 seq 定位更早的记录。未派发的返回不可查看。</p><div id="events" class="eventList"></div></article>
+<article class="panel evidence"><div class="panelHead"><h3 id="eventTitle">事件原文</h3><button id="download" disabled>下载选中事件</button></div><p class="small">工具入参、完整返回、原生 Diff 和未知字段均保留。文本可能含本地敏感信息，不自动脱敏。</p><pre id="raw">尚无选中事件。</pre></article>
+<article class="panel snapshot"><div class="panelHead"><h3>截至此刻的状态</h3></div><div id="counts" class="stats"></div><details><summary>展开状态与证据引用</summary><pre id="state"></pre></details><div class="small">“已返回”不等于执行成功或任务完成。派生状态检查点不等于磁盘恢复点。尚未支持的展示操作会标明缺口。</div></article>
+</section>
+<footer>仅监听本机 127.0.0.1 · 与生产 8777 隔离 · 原始时间戳不代表逐字流式输出录像</footer>
+</main></body></html>

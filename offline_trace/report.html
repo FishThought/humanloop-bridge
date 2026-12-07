@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>HumanLoop · 离线轨迹对照台</title><style>__STYLE__</style></head>
+<body><div class="shell">
+<aside class="sidebar"><div class="brand"><span class="mark" aria-hidden="true">H</span><div><b>HumanLoop</b><small>THE AGENT DEBUG<br>OFFLINE WORKBENCH</small></div></div>
+<div class="side-label">FROZEN SAMPLES / 冻结样本</div><label class="sr-only" for="sample">选择样本</label><select id="sample"></select><div class="samplemeta" id="sampleMeta"></div>
+<hr><div class="navtitle"><span class="side-label">过程目录</span><span id="chapterCount" class="badgecount"></span></div>
+<nav id="directory" class="directory" aria-label="过程目录"></nav><div class="sidefoot"><strong>本地只读 · 0 API 调用</strong><br>目录不是模型真实认知的完整还原<br>不执行工具，不改变原任务</div></aside>
+<main class="main"><header class="topline"><div><div class="eyebrow">HUMAN-IN-THE-LOOP / TRACE LAB</div><h1>离线轨迹对照台</h1><small class="muted">先读懂过程，再决定是否需要语义翻译。</small></div><div class="topbuttons"><button id="previewD">预览 D 抽样</button><button id="evalToggle">进入评测</button><button id="export">导出记录 ↓</button></div></header>
+<section class="contextbar"><div><b id="sampleTitle"></b><small id="contextLine"></small><small id="snapshot"></small></div><div class="stats"><div><b id="steps">0</b><small>可见模型步</small></div><div><b id="calls">0</b><small>显式工具调用</small></div><div><b id="issues">0</b><small>异常 / 歧义 / 超时</small></div></div></section>
+<section class="toolbar"><div class="tabs" role="tablist" aria-label="阅读方式"><button id="viewA" role="tab" aria-selected="true">A 静态章节</button><button id="viewB" role="tab" aria-selected="false">B 轻量目录</button><span class="notrun">C / D 尚未运行</span></div>
+<div class="playback"><button id="first" title="回到第一批">开头</button><button id="prev">← 上一批</button><span id="position" class="position"></span><button id="next">下一批 →</button><button id="auto">自动回放</button></div></section>
+<div class="progress" aria-hidden="true"><div id="progress"></div></div>
+<section class="helper"><span>先选批次，点目录下钻，右侧看证据。<span id="viewHint"></span></span><div class="row filters" aria-label="过滤过程记录"><button data-filter="all" class="active">全部</button><button data-filter="errors">异常 / 超时</button><button data-filter="changes">文件修改</button><button data-filter="uncertain">歧义 / 缺口</button><button id="timeline">按时间顺序</button></div></section>
+<div id="notice" class="notice" role="status" aria-live="polite"></div><div id="storageNotice" class="notice"></div>
+<section id="evaluation" class="evalbar" hidden><div class="row"><b id="questionTitle"></b><span class="pill warn" id="timer"></span><span id="questionPosition" class="muted"></span></div><p id="questionText"></p>
+<label for="answer">你的判断（可写“目前证据不足”）</label><textarea id="answer"></textarea><div class="row"><label for="confidence">确定程度</label><select id="confidence"><option value="uncertain">不确定</option><option value="partial">部分确定</option><option value="certain">确定</option></select><button id="pickEvidence">选中右侧证据</button><span id="pickedEvidence" class="source"></span><button id="submitAnswer" class="primary">保存并下一题</button></div><small class="muted">计时不倒数；失焦或隐藏期间单列。匿名标签不是严格双盲，隐藏数据也不是防作弊措施。</small></section>
+<section id="focus" class="focus" aria-label="当前可关注的观察点"></section>
+<section class="workspace"><section class="panel"><div class="panelhead"><div><h2 id="listTitle">当前章节</h2><small id="listSubtitle"></small></div><button id="follow" class="quiet">跟随最新：开</button></div><div class="scroll" id="actionList" aria-label="动作记录"></div></section>
+<div id="splitter" class="splitter" role="separator" tabindex="0" aria-label="调整详情宽度" aria-orientation="vertical" aria-valuemin="300" aria-valuemax="520" aria-valuenow="365"></div>
+<section class="panel details-panel"><div class="panelhead"><div><div class="eyebrow">EVIDENCE INSPECTOR</div><h2>声明与客观记录</h2></div><span class="pill">只读</span></div><div class="scroll" id="details"></div></section></section>
+<div class="legend"><span title="仅表示原生工具返回未标错，不等于测试或验收通过">● 工具未报错 ≠ 验收通过</span><span>● 模型自述待核</span><span>● 等待超时</span><span>● 歧义 / 缺证据</span></div>
+<footer class="statusfooter"><span>HumanLoop Bridge / Offline Prototype 02</span><span id="captureInfo"></span><span>本台比较阅读方式，不代表翻译效果或任务可接续。</span></footer></main></div>
+<div id="shade" class="shade" hidden></div><section id="drawer" class="drawer" role="dialog" aria-modal="true" aria-label="D 输入抽样预览" hidden><div class="drawerhead"><div><div class="eyebrow">DEVELOPER PREVIEW / NO API CALL</div><h2>D 的推理文本抽样</h2></div><button id="closeDrawer">关闭 ×</button></div><p class="muted">这里只检查本批次输入抽样和省略区间。不是模型分析结果，也不表示文本长度代表决策重要性。</p><div id="previewBody"></div></section>
+<script type="application/json" id="reportData">__DATA__</script><script>__CORE__</script><script>__APP__</script></body></html>

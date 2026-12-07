@@ -134,7 +134,8 @@ class TestEvidenceAndBranch(unittest.TestCase):
         self.assertFalse((br_ws / "helper.py").exists())
         self.assertFalse((br_ws / "escape_link.txt").exists())
 
-        handoff = (br_ws / "HANDOFF_CONTINUATION.md").read_text(encoding="utf-8")
+        self.assertFalse((br_ws / 'HANDOFF_CONTINUATION.md').exists())
+        handoff = Path(br['handoff_path']).read_text(encoding="utf-8")
         self.assertIn("从干净基线重新实现加法并加单测", handoff)
         self.assertIn("C01", handoff)
 

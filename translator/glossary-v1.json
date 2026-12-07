@@ -1,0 +1,18 @@
+{
+  "version": "glossary/v1",
+  "entries": [
+    {"term":"403","aliases":["HTTP 403"],"plain_role":"服务端拒绝了这次访问","not_proven_note":"仅凭状态码不能证明是缺权限、缺签名还是风控拦截。"},
+    {"term":"401","aliases":["HTTP 401"],"plain_role":"服务端要求提供可接受的身份凭据","not_proven_note":"此码本身不证明凭据失效的具体原因。"},
+    {"term":"500","aliases":["HTTP 500"],"plain_role":"服务端报告处理请求时出错","not_proven_note":"不能据此定位到具体服务或代码行。"},
+    {"term":"CORS","aliases":[],"plain_role":"浏览器约束网页读取跨来源响应的规则","not_proven_note":"不等于服务端已经拒绝所有类型的客户端。"},
+    {"term":"OAuth","aliases":[],"plain_role":"用于让应用获得授权的协议机制","not_proven_note":"记录中出现名称不证明授权流程已经成功。"},
+    {"term":"JWT","aliases":[],"plain_role":"一种携带声明的令牌格式","not_proven_note":"能读出声明不代表签名已经验证。"},
+    {"term":"SQLite","aliases":[],"plain_role":"本机文件形式的事务数据库","not_proven_note":"使用数据库不自动保证所有业务操作都在同一事务。"},
+    {"term":"SHA-256","aliases":["sha256"],"plain_role":"用来核对一份内容是否相同的摘要算法","not_proven_note":"相同摘要不证明文件功能正确，也不证明是谁生成的。"},
+    {"term":"unittest","aliases":[],"plain_role":"Python中运行测试的一套工具","not_proven_note":"测试通过仅覆盖被执行的检查及其对应文件版本。"},
+    {"term":"hunk","aliases":[],"plain_role":"一段相邻代码改动及其上下文","not_proven_note":"一段改动可能涉及多个意图，不等于独立验收项。"},
+    {"term":"exit code","aliases":["exit_code","exitCode"],"plain_role":"程序结束时返回的状态数值","not_proven_note":"退出码0表示程序报告正常结束，不等于任务整体达标。"},
+    {"term":"timeout","aliases":["超时"],"plain_role":"在规定等待时间内未得到完整结果","not_proven_note":"不证明对方没有执行，也不能据此认定重复发送安全。"},
+    {"term":"Diff","aliases":[],"plain_role":"展示两份内容之间有哪些不同","not_proven_note":"差异只证明内容变化，不证明修改已经正确。"}
+  ]
+}

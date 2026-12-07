@@ -1,0 +1,957 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>水月 · 意图庭 — 风格样片</title>
+<style>
+/* ────────────────────────────────────────────────────────────
+   水月 · 意图庭 · 风格样片 v0.1
+   单文件、零构建、零外链。数据全部是假数据，只为定调。
+   影调：高光溢白 / 暗部偏青 / 胶片颗粒 / 低对比 / 大天空
+   ──────────────────────────────────────────────────────────── */
+
+html,body{height:100%;margin:0;overflow:hidden;background:#eef3f1}
+body{
+  font-family:system-ui,"Segoe UI","Microsoft YaHei",sans-serif;
+  color:#3a4a45;
+  -webkit-font-smoothing:antialiased;
+  cursor:default;
+}
+.serif{font-family:"Songti SC","STSong","SimSun",Georgia,serif}
+
+/* 场景变量（JS 每帧写入） */
+#scene{
+  --sky-1:rgb(223,238,242); --sky-2:rgb(240,246,244);
+  --water-1:rgb(186,212,201); --water-2:rgb(144,180,167); --water-3:rgb(120,155,144);
+  --sun:rgb(255,247,232); --leaf:rgb(186,209,156); --bloom:rgb(244,206,210);
+  --branch:rgb(95,120,112); --ghost:rgb(150,175,168);
+  --blocked:#b4762a;
+  --wy:34vh;
+  --fog:0; --rain:0; --snow:0; --beam:0; --ink:0; --gate:0; --mirror:0; --mis:0;
+  position:fixed; inset:0; overflow:hidden;
+  filter:saturate(1.03) contrast(.985);
+}
+
+/* ① 天空 / 太阳 / 云 */
+#sky{position:absolute;left:0;right:0;top:0;height:var(--wy);
+  background:linear-gradient(180deg,var(--sky-1) 0%,var(--sky-2) 100%)}
+#sun{position:absolute;right:-16vw;top:-26vh;width:78vw;height:78vw;border-radius:50%;
+  background:radial-gradient(circle at 50% 50%, var(--sun) 0%, rgba(255,255,255,.55) 26%, rgba(255,255,255,0) 62%);
+  mix-blend-mode:screen;opacity:.9;pointer-events:none}
+#clouds{position:absolute;left:0;right:0;top:0;height:var(--wy);overflow:hidden;pointer-events:none}
+#clouds i{position:absolute;display:block;border-radius:50%;
+  background:radial-gradient(circle at 42% 46%, rgba(255,255,255,.95), rgba(255,255,255,0) 70%);
+  filter:blur(14px)}
+#clouds i:nth-child(1){width:52vw;height:16vh;left:6vw;top:2vh;animation:drift 96s linear infinite}
+#clouds i:nth-child(2){width:38vw;height:12vh;left:48vw;top:7vh;opacity:.8;animation:drift 132s linear infinite reverse}
+#clouds i:nth-child(3){width:30vw;height:9vh;left:22vw;top:13vh;opacity:.55;animation:drift 164s linear infinite}
+@keyframes drift{0%{transform:translateX(-6vw)}50%{transform:translateX(6vw)}100%{transform:translateX(-6vw)}}
+
+/* ② 本体：水面之上的虚影 */
+#ghost{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:.17;
+  filter:blur(1.7px) saturate(.65);
+  -webkit-mask-image:linear-gradient(180deg,transparent 0%,#000 16%,#000 78%,rgba(0,0,0,.25) 100%);
+  mask-image:linear-gradient(180deg,transparent 0%,#000 16%,#000 78%,rgba(0,0,0,.25) 100%)}
+#ghost path{stroke:var(--ghost);fill:none;stroke-linecap:round}
+#stars{position:absolute;inset:0;pointer-events:none;height:var(--wy)}
+#stars i{position:absolute;width:7px;height:7px;border-radius:50%;transform:translate(-50%,-50%);
+  border:1px solid rgba(255,255,255,.95);
+  background:radial-gradient(circle at 38% 34%,#fffdf4,rgba(255,246,220,.55) 58%,rgba(255,246,220,0) 76%);
+  box-shadow:0 0 12px 3px rgba(255,252,238,.75), 0 0 2px 1px rgba(255,255,255,.9)}
+#stars i.big{width:10px;height:10px;box-shadow:0 0 20px 6px rgba(255,252,238,.85), 0 0 3px 1px #fff}
+#stars i.lbl::after{content:attr(data-t);position:absolute;left:14px;top:-7px;font-size:9px;
+  letter-spacing:.14em;color:rgba(96,118,110,.72);white-space:nowrap;
+  font-family:"Songti SC","SimSun",serif;text-shadow:0 1px 6px rgba(255,255,255,.85)}
+
+/* 天轨：本体的计划路线（只读，永远在水面之上） */
+#plan{position:absolute;left:0;right:0;top:calc(var(--wy) - 74px);height:1px;pointer-events:none;opacity:.85}
+#plan .rail{position:absolute;left:8%;right:8%;border-top:1px dashed rgba(122,148,140,.55)}
+#plan b{position:absolute;top:-21px;transform:translateX(-50%);font-weight:400;font-size:9px;
+  letter-spacing:.18em;color:rgba(98,122,114,.82);white-space:nowrap;
+  font-family:"Songti SC","SimSun",serif}
+#plan i{position:absolute;top:-2px;width:3px;height:3px;border-radius:50%;
+  background:rgba(122,148,140,.85);transform:translate(-50%,-1px)}
+
+/* 沉石：已证据排除的死路，沉在水底 */
+#stones{position:absolute;inset:0;pointer-events:none;opacity:0;transition:opacity 1.8s ease}
+#stones.on{opacity:1}
+#stones .st{position:absolute;transform:translate(-50%,-50%)}
+#stones .st b{display:block;width:var(--w,42px);height:calc(var(--w,42px) * .58);border-radius:50%;
+  background:radial-gradient(circle at 36% 30%,rgba(74,96,88,.55),rgba(58,78,71,.34) 72%,rgba(58,78,71,.1));
+  filter:blur(.4px);box-shadow:0 6px 14px rgba(52,72,66,.16)}
+#stones .st span{position:absolute;left:calc(var(--w,42px) / 2 + 8px);top:2px;font-size:9px;
+  color:rgba(88,108,102,.8);white-space:nowrap;font-family:"Songti SC","SimSun",serif;letter-spacing:.06em}
+
+/* 水位刻度：成本刻度，未知就留空 */
+#ticks{position:absolute;left:max(26px,3.2vw);top:calc(var(--wy) + 26px);pointer-events:none;opacity:.55;
+  font-size:8.5px;letter-spacing:.14em;color:rgba(92,114,107,.85);
+  font-family:"Songti SC","SimSun",serif}
+#ticks .hd{letter-spacing:.24em;margin-bottom:12px;opacity:.75}
+#ticks i{display:block;width:12px;margin-bottom:52px;border-top:1px solid rgba(92,114,107,.4);position:relative}
+#ticks i::after{content:attr(data-v);position:absolute;left:18px;top:-6px;white-space:nowrap}
+
+/* ③ 水线 */
+#waterline{position:absolute;left:0;right:0;top:var(--wy);height:1.5px;transform:translateY(-1px);
+  background:linear-gradient(90deg,rgba(255,255,255,0) 0%,rgba(255,255,255,.9) 26%,#fff 50%,rgba(255,255,255,.9) 74%,rgba(255,255,255,0) 100%);
+  box-shadow:0 0 20px 4px rgba(255,255,255,.5), 0 0 64px 16px rgba(255,255,255,.18);
+  opacity:calc(1 - var(--mirror)*.45)}
+#waterline::after{content:"";position:absolute;left:0;right:0;top:-24px;height:48px;
+  background:linear-gradient(180deg,rgba(255,255,255,0),rgba(255,255,255,.26),rgba(255,255,255,0));
+  filter:blur(8px)}
+
+/* 阳光氤氲：高光溢白 */
+#bloom{position:absolute;inset:0;pointer-events:none;mix-blend-mode:screen;
+  background:radial-gradient(64% 42% at 80% 4%,rgba(255,252,242,.6),rgba(255,252,242,0) 62%),
+             radial-gradient(90% 34% at 50% 34%,rgba(255,255,255,.24),rgba(255,255,255,0) 70%)}
+
+/* ④ 水体 */
+#water{position:absolute;left:0;right:0;top:var(--wy);bottom:0;
+  background:linear-gradient(180deg,var(--water-1) 0%,var(--water-2) 58%,var(--water-3) 100%)}
+/* 水面微光：贴在水线下方的一层细纹，这是"这是水面不是玻璃"的唯一凭据 */
+#surface{position:absolute;left:0;right:0;top:var(--wy);height:126px;pointer-events:none;
+  mix-blend-mode:screen;opacity:.58;
+  background:repeating-linear-gradient(180deg,rgba(255,255,255,.44) 0 1px,rgba(255,255,255,0) 1px 8px);
+  -webkit-mask-image:linear-gradient(180deg,rgba(0,0,0,1) 0%,rgba(0,0,0,0) 84%);
+  mask-image:linear-gradient(180deg,rgba(0,0,0,1) 0%,rgba(0,0,0,0) 84%);
+  animation:surf 9s ease-in-out infinite}
+@keyframes surf{0%{transform:translateY(0) scaleY(1);opacity:.5}
+  50%{transform:translateY(2px) scaleY(1.05);opacity:.66}
+  100%{transform:translateY(0) scaleY(1);opacity:.5}}
+#caustics{position:absolute;left:0;right:0;top:var(--wy);bottom:0;overflow:hidden;pointer-events:none;
+  mix-blend-mode:screen;opacity:.5}
+#caustics i{position:absolute;display:block;border-radius:44% 56% 61% 39%/48% 42% 58% 52%;
+  background:radial-gradient(circle at 50% 50%,rgba(255,255,255,.55),rgba(255,255,255,0) 66%);
+  filter:blur(11px)}
+#caustics i:nth-child(1){width:46vw;height:20vh;left:8vw;top:6vh;animation:sway 27s ease-in-out infinite}
+#caustics i:nth-child(2){width:38vw;height:16vh;left:52vw;top:22vh;animation:sway 34s ease-in-out infinite reverse}
+#caustics i:nth-child(3){width:60vw;height:22vh;left:24vw;top:40vh;opacity:.7;animation:sway 41s ease-in-out infinite}
+#caustics i:nth-child(2){background:radial-gradient(circle at 50% 50%,rgba(255,247,228,.5),rgba(255,247,228,0) 66%)}
+@keyframes sway{0%{transform:translate(0,0) rotate(0) scale(1)}50%{transform:translate(3vw,-2vh) rotate(9deg) scale(1.09)}100%{transform:translate(0,0) rotate(0) scale(1)}}
+
+/* ⑤ 水镜（断点定格） */
+#ice{position:absolute;left:0;right:0;top:var(--wy);bottom:0;pointer-events:none;opacity:var(--mirror);
+  background:linear-gradient(180deg,rgba(255,255,255,.42),rgba(255,255,255,.06) 34%,rgba(255,255,255,0) 62%);
+  backdrop-filter:blur(.6px) saturate(.9);transition:opacity .8s ease}
+#ice::after{content:"";position:absolute;inset:0;
+  background:repeating-linear-gradient(96deg,rgba(255,255,255,.5) 0 1px,rgba(255,255,255,0) 1px 46px);
+  opacity:.35}
+
+/* ⑥ 雾 */
+#fog{position:absolute;left:0;right:0;top:calc(var(--wy) - 16vh);height:46vh;pointer-events:none;opacity:var(--fog);
+  background:linear-gradient(180deg,rgba(255,255,255,0),rgba(255,255,255,.6) 42%,rgba(255,255,255,0));
+  filter:blur(16px)}
+
+/* ⑦ 粒子 */
+#fx{position:absolute;inset:0;pointer-events:none}
+
+/* ⑧ 枝干 */
+#tree{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;
+  filter:drop-shadow(0 3px 9px rgba(56,80,74,.20))}
+#tree path{transition:stroke .9s ease}
+#tree path.halo{filter:blur(2.6px);opacity:.55;transition:stroke .9s ease}
+#tree .leaf{opacity:.55}
+
+/* ⑨ 节点卡 */
+#nodes{position:absolute;inset:0;pointer-events:none}
+.node{position:absolute;display:flex;align-items:center;gap:7px;
+  padding:6px 10px;border-radius:10px;
+  background:rgba(253,252,248,.9);
+  border:1px solid rgba(255,255,255,.92);
+  box-shadow:0 8px 20px rgba(58,80,74,.13), 0 1px 0 rgba(255,255,255,.9) inset;
+  backdrop-filter:blur(9px) saturate(1.06);
+  color:#3b4b46;font-size:11.5px;line-height:1.35;letter-spacing:.01em;
+  white-space:nowrap;opacity:0;transition:box-shadow .5s ease,border-color .5s ease;
+  will-change:transform,opacity}
+.node::before{content:"";position:absolute;left:0;top:9px;bottom:9px;width:2px;border-radius:2px;
+  background:rgba(31,111,84,.45)}
+.node.attempt::before{background:rgba(31,111,84,.22)}
+.node.cluster::before{display:none}
+.node.cluster{font-size:11px;padding:5px 9px;color:#46564f}
+.node.blocked::before{background:var(--blocked)}
+.node.blocked{color:#7a5423}
+.node .x{font-size:10px;color:var(--blocked)}
+.node .dot{width:5px;height:5px;border-radius:50%;background:rgba(31,111,84,.50);flex:none}
+.node.inked{box-shadow:0 0 0 1px rgba(224,176,113,.9),0 8px 26px rgba(196,140,70,.28)}
+.node.fruitful::after{content:"";position:absolute;right:-3px;top:-3px;width:8px;height:8px;border-radius:50%;
+  background:#7fa86f;box-shadow:0 0 8px 2px rgba(127,168,111,.6)}
+
+/* ⑩ 验收星下落 */
+#stardrop{position:absolute;width:6px;height:6px;border-radius:50%;background:#fff;
+  box-shadow:0 0 16px 5px rgba(255,255,255,.95);opacity:0;
+  transition:left 1.9s cubic-bezier(.44,.05,.52,1),top 1.9s cubic-bezier(.34,.02,.62,.6),opacity .5s ease}
+#stardrop.go{opacity:1}
+
+/* ⑪ 错位带 */
+#misalign{position:absolute;top:calc(var(--wy) + 4px);left:50%;height:34px;
+  transform:translateX(-50%);width:calc(var(--mis) * 30vw);
+  background:repeating-linear-gradient(112deg,rgba(190,150,90,.30) 0 2px,rgba(190,150,90,0) 2px 9px);
+  border-top:1px dashed rgba(180,140,80,.5);border-bottom:1px dashed rgba(180,140,80,.5);
+  opacity:calc(var(--mis) * .95);pointer-events:none}
+#misalign span{position:absolute;left:0;top:-19px;font-size:10px;letter-spacing:.1em;
+  color:rgba(150,112,58,.9);white-space:nowrap;font-family:"Songti SC","SimSun",serif}
+
+/* ⑫ 闸门 */
+#gate{position:absolute;opacity:var(--gate);pointer-events:none;transform:translate(-50%,-50%)}
+#gate .bar{position:absolute;left:-22px;top:-40px;width:44px;height:2px;background:rgba(255,255,255,.95);
+  box-shadow:0 0 14px 3px rgba(255,255,255,.85)}
+#gate .post{position:absolute;top:-40px;width:2px;height:80px;background:linear-gradient(180deg,rgba(255,255,255,.95),rgba(255,255,255,.15))}
+#gate .post.l{left:-22px}#gate .post.r{left:20px}
+#gate .q{position:absolute;left:-18px;top:-64px;font-size:9.5px;letter-spacing:.12em;color:rgba(70,92,86,.78);
+  white-space:nowrap;font-family:"Songti SC","SimSun",serif}
+
+/* ⑬ 红伞 */
+#umbrella{position:absolute;width:46px;height:46px;opacity:0;transform:translate(-50%,-100%) scale(.6);
+  transition:opacity .7s ease,transform .9s cubic-bezier(.2,1.3,.4,1);pointer-events:none;
+  filter:drop-shadow(0 6px 12px rgba(150,60,40,.28))}
+#umbrella.on{opacity:1;transform:translate(-50%,-100%) scale(1)}
+#umbrella svg{display:block;width:100%;height:100%}
+
+/* ⑭ 墨滴 */
+#ink{position:absolute;width:7px;height:9px;border-radius:50% 50% 60% 60%;background:#e0b071;
+  box-shadow:0 0 14px 4px rgba(224,176,113,.55);opacity:0;pointer-events:none}
+#ink.go{animation:inkgo 1.9s cubic-bezier(.5,.02,.6,1) forwards}
+@keyframes inkgo{
+  0%{opacity:0;transform:translateY(-16px) scale(.7)}
+  14%{opacity:1}
+  62%{opacity:1;transform:translateY(96px) scale(1)}
+  74%{transform:translateY(104px) scale(2.6);opacity:.9}
+  100%{transform:translateY(104px) scale(5);opacity:0}
+}
+
+/* ⑮ 树隙光 */
+#beams{position:absolute;inset:0;pointer-events:none;opacity:var(--beam);mix-blend-mode:screen;overflow:hidden}
+#beams i{position:absolute;top:-20vh;width:9vw;height:150vh;transform:rotate(14deg);
+  background:linear-gradient(180deg,rgba(255,248,224,.85),rgba(255,248,224,.14) 55%,rgba(255,248,224,0));
+  filter:blur(9px)}
+#beams i:nth-child(1){left:18vw;opacity:.9}
+#beams i:nth-child(2){left:41vw;width:5vw;opacity:.65}
+#beams i:nth-child(3){left:63vw;width:7vw;opacity:.8}
+#beams i:nth-child(4){left:82vw;width:4vw;opacity:.5}
+
+/* ⑯ 断点水牌 */
+#card{position:fixed;right:max(28px,4vw);bottom:118px;width:306px;
+  padding:16px 18px 14px;border-radius:14px;
+  background:rgba(253,252,248,.9);
+  border:1px solid rgba(255,255,255,.95);
+  box-shadow:0 26px 60px rgba(48,70,64,.20), 0 1px 0 rgba(255,255,255,.9) inset;
+  backdrop-filter:blur(14px) saturate(1.08);
+  opacity:0;transform:translateY(10px);pointer-events:none;
+  transition:opacity .65s ease,transform .65s cubic-bezier(.16,1,.3,1)}
+#card.on{opacity:1;transform:translateY(0);pointer-events:auto}
+#card .hd{display:flex;align-items:center;gap:8px;margin-bottom:3px}
+#card .hd b{font-size:13px;font-weight:600;letter-spacing:.03em;color:#334540}
+#card .tag{margin-left:auto;font-size:9.5px;letter-spacing:.14em;color:#8a9a92;
+  border:1px solid rgba(120,145,135,.35);border-radius:20px;padding:2px 7px}
+#card p{margin:6px 0 12px;font-size:11px;line-height:1.85;color:#6b7c74}
+#card .btns{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+#card button{font:inherit;font-size:11px;padding:8px 9px;border-radius:8px;cursor:pointer;
+  border:1px solid rgba(120,145,135,.34);background:rgba(255,255,255,.72);color:#3c4e48;
+  transition:background .25s,border-color .25s,transform .25s}
+#card button:hover{background:#fff;border-color:rgba(31,111,84,.5)}
+#card button.primary{background:rgba(31,111,84,.92);border-color:transparent;color:#f4f8f5}
+#card button.primary:hover{background:rgba(31,111,84,1)}
+
+/* ⑰ 胶片颗粒 / 暗角 */
+#grain{position:fixed;inset:0;pointer-events:none;opacity:.075;mix-blend-mode:multiply;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='170' height='170'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='170' height='170' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size:170px 170px}
+#vignette{position:fixed;inset:0;pointer-events:none;
+  background:radial-gradient(120% 90% at 50% 42%,rgba(255,255,255,0) 46%,rgba(116,140,132,.16) 100%)}
+
+/* ⑱ HUD */
+#hud{position:fixed;left:max(28px,4vw);top:26px;pointer-events:none}
+#hud .t{font-size:20px;letter-spacing:.30em;color:rgba(48,68,62,.82);
+  font-family:"Songti SC","STSong","SimSun",Georgia,serif}
+#hud .s{margin-top:7px;font-size:8.5px;letter-spacing:.34em;color:rgba(96,118,110,.75)}
+#readout{position:fixed;left:max(28px,4vw);top:82px;font-size:10.5px;letter-spacing:.06em;
+  color:rgba(70,92,85,.78);font-family:"Songti SC","SimSun",serif;pointer-events:none}
+#readout b{font-weight:400;color:rgba(31,111,84,.9)}
+
+/* ⑲ 字幕 */
+#caption{position:fixed;left:max(28px,4vw);bottom:44px;max-width:min(52vw,660px);
+  font-size:14.5px;line-height:1.95;color:rgba(46,64,58,.86);
+  font-family:"Songti SC","STSong","SimSun",Georgia,serif;letter-spacing:.03em;
+  text-shadow:0 1px 12px rgba(255,255,255,.9);opacity:0}
+#caption.on{animation:capin .9s ease forwards}
+@keyframes capin{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+#caption .rule{display:block;width:26px;height:1px;background:rgba(60,84,76,.5);margin-bottom:11px}
+
+/* ⑳ 控制条 */
+#controls{position:fixed;right:max(24px,3.4vw);bottom:26px;display:flex;align-items:center;gap:12px;
+  padding:9px 13px;border-radius:999px;
+  background:rgba(253,252,248,.72);border:1px solid rgba(255,255,255,.9);
+  box-shadow:0 14px 40px rgba(52,74,68,.14);backdrop-filter:blur(15px) saturate(1.1)}
+#controls .grp{display:flex;align-items:center;gap:3px}
+#controls .lbl{font-size:9px;letter-spacing:.2em;color:rgba(110,130,122,.9);margin-right:3px}
+#controls button{font:inherit;font-size:11px;padding:5px 9px;border-radius:999px;cursor:pointer;
+  border:1px solid transparent;background:transparent;color:rgba(62,82,74,.86);
+  transition:background .25s,color .25s,border-color .25s}
+#controls button:hover{background:rgba(255,255,255,.9)}
+#controls button.on{background:rgba(31,111,84,.9);color:#f2f7f4}
+#controls .sep{width:1px;height:16px;background:rgba(120,145,135,.3)}
+#controls .act{font-size:10.5px;letter-spacing:.08em;border:1px solid rgba(120,145,135,.34)}
+
+/* ㉑ 纯功能态（关掉氛围） */
+body.noatmos #scene{background:#fbfcfa;--branch:#356b58}
+body.noatmos #sky,body.noatmos #sun,body.noatmos #clouds,body.noatmos #ghost,body.noatmos #stars,
+body.noatmos #water,body.noatmos #surface,body.noatmos #waterline,body.noatmos #caustics,body.noatmos #fx,
+body.noatmos #grain,body.noatmos #vignette,body.noatmos #beams,body.noatmos #misalign,
+body.noatmos #ice,body.noatmos #fog,body.noatmos #umbrella,body.noatmos #gate,
+body.noatmos #plan,body.noatmos #bloom,body.noatmos #stones,body.noatmos #ticks{display:none}
+body.noatmos .node{background:#fff;box-shadow:0 2px 8px rgba(58,80,74,.1)}
+
+/* 窄屏 */
+@media(max-width:820px){
+  #card{right:14px;left:14px;width:auto;bottom:104px}
+  #caption{max-width:82vw;font-size:13px;bottom:36px}
+  #readout{display:none}
+  #controls{left:14px;right:14px;justify-content:center;flex-wrap:wrap;gap:7px}
+}
+</style>
+</head>
+<body>
+
+<div id="scene">
+  <div id="sky"></div>
+  <div id="sun"></div>
+  <div id="clouds"><i></i><i></i><i></i></div>
+  <svg id="ghost" xmlns="http://www.w3.org/2000/svg"></svg>
+  <div id="plan"><div class="rail"></div></div>
+  <div id="stars"></div>
+  <div id="bloom"></div>
+  <div id="water"></div>
+  <div id="surface"></div>
+  <div id="caustics"><i></i><i></i><i></i></div>
+  <div id="fog"></div>
+  <canvas id="fx"></canvas>
+  <div id="ice"></div>
+  <svg id="tree" xmlns="http://www.w3.org/2000/svg"></svg>
+  <div id="misalign"><span>计划在 R2 · 实际在 R1 反复 3 次</span></div>
+  <div id="gate"><div class="bar"></div><div class="post l"></div><div class="post r"></div><div class="q">已排队 2 个动作</div></div>
+  <div id="umbrella">
+    <svg viewBox="0 0 48 48" fill="none">
+      <path d="M4 25c0-11 9-19 20-19s20 8 20 19c-4.2-3.6-8.2-3.6-12.3 0-3.9-3.6-7.9-3.6-11.9 0-3.6-3.6-7.6-3.6-11.8 0-1.6-1.4-2.7-1.4-4 0Z" fill="#b8442f"/>
+      <path d="M24 25v16c0 2.2-1.8 4-4 4" stroke="#7c2f22" stroke-width="2" stroke-linecap="round"/>
+      <path d="M24 6v19" stroke="#8d3a2a" stroke-width="1.4" opacity=".7"/>
+    </svg>
+  </div>
+  <div id="waterline"></div>
+  <div id="nodes"></div>
+  <div id="stones">
+    <div class="st" style="--w:46px"><b></b><span>直连 gen_token · 已排除</span></div>
+    <div class="st" style="--w:34px"><b></b><span>改系统代理 · 已排除</span></div>
+  </div>
+  <div id="ticks">
+    <div class="hd">水位 · 成本</div>
+    <i data-v="~9k tokens"></i>
+    <i data-v="~18k"></i>
+    <i data-v="未知"></i>
+  </div>
+  <div id="stardrop"></div>
+  <div id="ink"></div>
+  <div id="beams"><i></i><i></i><i></i><i></i></div>
+</div>
+
+<div id="grain"></div>
+<div id="vignette"></div>
+
+<header id="hud">
+  <div class="t">水月 · 意图庭</div>
+  <div class="s">MIRROR-WATER INTENT GARDEN</div>
+</header>
+<div id="readout"></div>
+<footer id="caption"><span class="rule"></span><span class="txt"></span></footer>
+
+<div id="card">
+  <div class="hd"><b>⏸ 已停住 · 等待你的决定</b><span class="tag">断点 L1</span></div>
+  <p>闸门已落在下一个边界。当前动作会跑完，之后工作 Agent 在此停住。已发生的 2 个动作在闸后排队。</p>
+  <div class="btns">
+    <button class="primary" type="button">原样继续</button>
+    <button type="button">带指导放行</button>
+    <button type="button">从此处分株</button>
+    <button type="button">终止</button>
+  </div>
+</div>
+
+<div id="controls">
+  <div class="grp"><span class="lbl">季</span>
+    <button data-season="spring" class="on" type="button">春</button>
+    <button data-season="summer" type="button">夏</button>
+    <button data-season="autumn" type="button">秋</button>
+    <button data-season="winter" type="button">冬</button>
+  </div>
+  <div class="sep"></div>
+  <div class="grp"><span class="lbl">天</span>
+    <button data-weather="clear" class="on" type="button">晴</button>
+    <button data-weather="overcast" type="button">阴</button>
+    <button data-weather="rain" type="button">雨</button>
+    <button data-weather="fog" type="button">雾</button>
+    <button data-weather="snow" type="button">雪</button>
+  </div>
+  <div class="sep"></div>
+  <button id="replay" class="act" type="button">↻ 重播</button>
+  <button id="noatmos" class="act" type="button">关掉氛围</button>
+</div>
+
+<script>
+'use strict';
+/* ══════════════════════════════════════════════════════════════
+   0. 基础
+   ══════════════════════════════════════════════════════════════ */
+const $ = s => document.querySelector(s);
+const scene = $('#scene');
+const clamp = (v,a,b) => v<a?a:v>b?b:v;
+const lerp  = (a,b,t) => a+(b-a)*t;
+// 临界阻尼式跟随：帧率无关
+const follow = (cur,tgt,lambda,dt) => lerp(cur,tgt,1-Math.exp(-lambda*dt));
+
+const params = new URLSearchParams(location.search);
+let clock = params.has('t') ? (parseFloat(params.get('t'))||0) : 0;   // 秒
+
+/* ══════════════════════════════════════════════════════════════
+   1. 环境状态（三条轴：季节 / 天气 / 一致性）
+   ══════════════════════════════════════════════════════════════ */
+const S = { season:'spring', weather:'clear', A:.62, gate:0, mirror:0, ink:0, beam:0, frozen:0, mis:0 };
+const T = Object.assign({}, S);
+
+// 四季色板（rgb 数组）。这是环境层，绝不参与节点证据色。
+const PAL = {
+  spring:{ s1:[226,239,243], s2:[243,248,247], w1:[199,220,213], w2:[171,199,190], w3:[148,180,170],
+           sun:[255,247,232], leaf:[186,209,156], bloom:[244,206,210], branch:[72,98,90], ghost:[150,175,168] },
+  summer:{ s1:[212,232,242], s2:[234,243,243], w1:[161,195,184], w2:[122,164,154], w3:[100,140,132],
+           sun:[255,243,208], leaf:[157,187,111], bloom:[240,228,200], branch:[54,84,77], ghost:[130,158,150] },
+  autumn:{ s1:[233,228,215], s2:[244,238,226], w1:[184,193,178], w2:[155,168,152], w3:[131,145,130],
+           sun:[255,236,207], leaf:[209,145,63], bloom:[214,190,150], branch:[84,92,79], ghost:[158,164,150] },
+  winter:{ s1:[233,239,243], s2:[248,251,253], w1:[213,228,234], w2:[183,204,214], w3:[159,183,195],
+           sun:[253,252,250], leaf:[226,224,216], bloom:[251,252,250], branch:[104,124,131], ghost:[176,192,200] }
+};
+// 天气：明度 / 雾 / 雨 / 雪 / 云量
+const WX = {
+  clear:   { dim:1.00, fog:.03, rain:0, snow:0 },
+  overcast:{ dim:.95, fog:.20, rain:0, snow:0 },
+  rain:    { dim:.90, fog:.24, rain:1, snow:0 },
+  fog:     { dim:.97, fog:.62, rain:0, snow:0 },
+  snow:    { dim:.99, fog:.14, rain:0, snow:1 }
+};
+
+// 当前插值态
+const C = {}; for (const k in PAL.spring) C[k] = PAL.spring[k].slice();
+const CW = Object.assign({}, WX.clear);
+
+/* ══════════════════════════════════════════════════════════════
+   2. 意图树（假数据；每个节点对应真实产品的 phase / attempt / cluster）
+   ══════════════════════════════════════════════════════════════ */
+const NODES = [
+  { id:'root', k:'root',    t:'本次任务：让脚本跑通',      x:0,    y:0,    b:-1, p:null },
+  { id:'p1',   k:'phase',   t:'定位脚本失败原因',          x:0,    y:.10,  b:0,  p:'root' },
+  { id:'a1',   k:'attempt', t:'读日志与源码摸底',          x:-.27, y:.26,  b:0,  p:'p1' },
+  { id:'c1',   k:'cluster', t:'入口返回 403，原因待查',    x:-.41, y:.42,  b:0,  p:'a1' },
+  { id:'c2',   k:'cluster', t:'确认没有签名校验',          x:-.15, y:.47,  b:0,  p:'a1' },
+  { id:'a2',   k:'attempt', t:'试直连接口',                x:.27,  y:.30,  b:0,  p:'p1' },
+  { id:'c3',   k:'cluster', t:'直连仍失败，方法不对',      x:.41,  y:.48,  b:0,  p:'a2', blocked:true },
+  { id:'p2',   k:'phase',   t:'改走浏览器路线',            x:.02,  y:.60,  b:1,  p:'p1' },
+  { id:'a3',   k:'attempt', t:'抓真实登录握手',            x:-.21, y:.75,  b:1,  p:'p2' },
+  { id:'c4',   k:'cluster', t:'拿到 token，复现成功',      x:-.35, y:.90,  b:1,  p:'a3', fruit:true }
+];
+const byId = id => NODES.find(n => n.id === id);
+
+/* ══════════════════════════════════════════════════════════════
+   3. 布局
+   ══════════════════════════════════════════════════════════════ */
+let VW = 0, VH = 0, WY = 0, TH = 0, SPREAD = 0, CX = 0;
+function layout(){
+  VW = innerWidth; VH = innerHeight;
+  WY = Math.round(VH * 0.34);
+  TH = Math.max(200, VH - WY - 62);
+  SPREAD = Math.min(VW * 0.40, 620);
+  CX = VW / 2;
+  scene.style.setProperty('--wy', WY + 'px');
+  for (const n of NODES){ n.X = CX + n.x * SPREAD; n.Y = WY + n.y * TH; }
+}
+
+const NS = 'http://www.w3.org/2000/svg';
+const mk = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+const bez = (a,b) => { const dy = b.Y - a.Y;
+  return `M${a.X} ${a.Y} C${a.X} ${a.Y + dy*.46}, ${b.X} ${b.Y - dy*.46}, ${b.X} ${b.Y}`; };
+
+/* ══════════════════════════════════════════════════════════════
+   4. 建树 / 建天穹 / 建节点卡
+   ══════════════════════════════════════════════════════════════ */
+const svgTree = $('#tree'), svgGhost = $('#ghost'), layer = $('#nodes');
+
+function buildTree(){
+  svgTree.replaceChildren();
+  const g = mk('g', {});
+  svgTree.append(g);
+  for (const n of NODES){
+    if (!n.p) continue;
+    const parent = byId(n.p);
+    const w = n.k === 'phase' ? 7.5 : n.k === 'attempt' ? 3.4 : 1.8;
+    const d = bez(parent, n);
+    // 白色光晕垫在下面：让枝从水里"浮"起来，像逆光
+    const halo = mk('path', { d, fill:'none', 'stroke-width': w + 4.5, 'stroke-linecap':'round', class:'halo' });
+    halo.style.stroke = 'rgba(255,255,255,.85)';
+    g.append(halo);
+    const el = mk('path', { d, fill:'none', 'stroke-width': w, 'stroke-linecap':'round' });
+    // 注意：SVG 呈现属性不支持 var()，必须走 style
+    el.style.stroke = n.blocked ? 'var(--blocked)' : 'var(--branch)';
+    g.append(el);
+    n.el = el; n.halo = halo;
+    n.len = el.getTotalLength();
+    for (const p of [el, halo]){ p.style.strokeDasharray = n.len; p.style.strokeDashoffset = n.len; }
+  }
+  // 叶：只在 cluster 端，数量 = 动作组数（假数据）
+  for (const n of NODES){
+    n.leaves = [];
+    if (n.k !== 'cluster') continue;
+    for (let i = 0; i < 3; i++){
+      const a = (i - 1) * 0.7 + (n.x < 0 ? -0.2 : 0.2);
+      const e = mk('ellipse', { cx: n.X, cy: n.Y, rx: 7.5, ry: 3.1,
+        transform:`rotate(${a*57} ${n.X} ${n.Y}) translate(0 ${-2 - i})`, opacity:0, class:'leaf' });
+      e.style.fill = 'var(--leaf)';
+      g.append(e); n.leaves.push(e);
+    }
+  }
+}
+
+function buildGhost(){
+  svgGhost.replaceChildren();
+  const g = mk('g', {});
+  const K = .58;
+  const mir = p => ({ X: CX + (p.X - CX) * .94, Y: WY - (p.Y - WY) * K });
+  for (const n of NODES){
+    if (!n.p || n.k === 'cluster') continue;
+    const a = mir(byId(n.p)), b = mir(n);
+    const w = n.k === 'phase' ? 4.2 : 2.0;
+    g.append(mk('path', { d: bez(a,b), 'stroke-width': w, opacity: n.k === 'phase' ? .85 : .6 }));
+  }
+  // 根节点水线处的微弱倒影
+  svgGhost.append(g);
+}
+
+/* 天轨（本体的计划路线）：R1 → R2 → R3 */
+function buildPlan(){
+  const plan = $('#plan');
+  [...plan.querySelectorAll('i,b')].forEach(e => e.remove());
+  const routes = [
+    [0.22, 'R1 · 定位根因'],
+    [0.50, 'R2 · 实现修复'],
+    [0.78, 'R3 · 回归验证']
+  ];
+  for (const [x, label] of routes){
+    const i = document.createElement('i'); i.style.left = (x * 100) + '%'; plan.append(i);
+    const b = document.createElement('b'); b.style.left = (x * 100) + '%'; b.textContent = label; plan.append(b);
+  }
+}
+
+/* 沉石：已证据排除的死路 */
+function placeStones(){
+  const st = $('#stones').children;
+  const pts = [[-.45, .63], [-.47, .81]];
+  for (let i = 0; i < st.length && i < pts.length; i++){
+    st[i].style.left = (CX + pts[i][0] * SPREAD) + 'px';
+    st[i].style.top  = (WY + pts[i][1] * TH) + 'px';
+  }
+}
+
+function buildCards(){
+  layer.replaceChildren();
+  for (const n of NODES){
+    if (n.k === 'root'){
+      const d = document.createElement('div');
+      d.className = 'node root';
+      d.innerHTML = '<span class="dot"></span><span>ROOT</span>';
+      d.style.transform = 'translate(-50%,-160%)';
+      d.style.opacity = '1';
+      layer.append(d); n.card = d; n.g = 1;
+      continue;
+    }
+    const d = document.createElement('div');
+    d.className = 'node ' + n.k + (n.blocked ? ' blocked' : '') + (n.fruit ? ' fruitful' : '');
+    d.innerHTML = (n.blocked ? '<span class="x">×</span>' : '') +
+                  `<span>${n.t}</span>` + (n.k === 'cluster' ? '' : '<span class="dot"></span>');
+    d.style.opacity = '0';
+    layer.append(d);
+    n.card = d;
+    n.g = 0; n.t0 = undefined;
+  }
+}
+
+function placeCards(){
+  for (const n of NODES){
+    if (!n.card) continue;
+    if (n.k === 'root'){ n.card.style.left = n.X + 'px'; n.card.style.top = n.Y + 'px'; continue; }
+    n.card.style.left = n.X + 'px';
+    n.card.style.top  = n.Y + 'px';
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════
+   5. 生长
+   ══════════════════════════════════════════════════════════════ */
+function revealBeat(b){
+  let i = 0;
+  for (const n of NODES){
+    if (n.b !== b) continue;
+    n.t0 = clock + 0.35 + i * 0.45;
+    i++;
+  }
+}
+function growUpdate(){
+  for (const n of NODES){
+    if (!n.el) continue;
+    const g = n.t0 === undefined ? 0 : clamp((clock - n.t0) / 0.95, 0, 1);
+    n.g = g;
+    const e = g < 1 ? 1 - Math.pow(1 - g, 3) : 1;           // easeOutCubic
+    n.el.style.strokeDashoffset = n.len * (1 - e);
+    if (n.halo) n.halo.style.strokeDashoffset = n.len * (1 - e);
+    // 叶
+    if (n.leaves) for (let i = 0; i < n.leaves.length; i++){
+      n.leaves[i].style.opacity = clamp((e - .55) * 2.2, 0, n.blocked ? .25 : .62);
+    }
+    // 卡片
+    if (n.card && n.k !== 'root'){
+      const off = n.k === 'phase' || n.k === 'attempt' ? 'translate(13px,-50%)' : 'translate(-50%,11px)';
+      n.card.style.transform = off + ` translateY(${(1 - e) * 5}px)`;
+      n.card.style.opacity = e;
+    }
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════
+   6. 粒子（气泡 / 雨 / 雪 / 樱）
+   ══════════════════════════════════════════════════════════════ */
+const fx = $('#fx'), ctx = fx.getContext('2d');
+let DPR = 1;
+const bubbles = [], rains = [], snows = [], petals = [], ripples = [];
+let tB = 0, tR = 0, tS = 0, tP = 0;
+
+function sizeFx(){
+  DPR = Math.min(2, devicePixelRatio || 1);
+  fx.width = Math.round(VW * DPR); fx.height = Math.round(VH * DPR);
+  fx.style.width = VW + 'px'; fx.style.height = VH + 'px';
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+
+function spawnBubble(){
+  const cands = NODES.filter(n => n.k === 'cluster' && n.g > .9);
+  if (!cands.length) return;
+  const n = cands[(Math.random() * cands.length) | 0];
+  bubbles.push({ x: n.X + (Math.random()-.5) * 26, y: n.Y + (Math.random()-.5) * 10,
+    r: 1.1 + Math.random() * 2.0, vy: -(26 + Math.random() * 30), ph: Math.random() * 6.28,
+    ax: 3 + Math.random() * 5 });
+}
+function spawnRain(){
+  rains.push({ x: Math.random() * VW, y: -20, len: 9 + Math.random() * 13,
+    v: 520 + Math.random() * 320, drift: 26 + Math.random() * 20 });
+}
+function spawnSnow(){
+  snows.push({ x: Math.random() * VW, y: -8, r: .9 + Math.random() * 1.7,
+    v: 28 + Math.random() * 38, ph: Math.random() * 6.28, dr: 12 + Math.random() * 22 });
+}
+function spawnPetal(){
+  petals.push({ x: Math.random() * VW, y: -12, r: 2.2 + Math.random() * 2.4,
+    vx: -14 + Math.random() * 28, vy: 18 + Math.random() * 22, rot: Math.random() * 6.28,
+    vr: (Math.random()-.5) * 2.4, ph: Math.random() * 6.28 });
+}
+
+function fxStep(dt){
+  const frozen = T.frozen > .5;
+  // 生成
+  if (!frozen){
+    tB += dt; if (tB > .42){ tB = 0; spawnBubble(); }
+    if (CW.rain > .35){ tR += dt; const rate = .012 / CW.rain; while (tR > rate){ tR -= rate; spawnRain(); } }
+    if (CW.snow > .35){ tS += dt; const rate = .055 / CW.snow; while (tS > rate){ tS -= rate; spawnSnow(); } }
+    if (S.season === 'spring' && CW.snow < .2 && T.weather !== 'rain'){ tP += dt; if (tP > .85){ tP = 0; spawnPetal(); } }
+  }
+
+  ctx.clearRect(0, 0, VW, VH);
+
+  // 气泡
+  for (let i = bubbles.length - 1; i >= 0; i--){
+    const b = bubbles[i];
+    if (!frozen){ b.y += b.vy * dt; b.ph += dt * 2.1; }
+    const x = b.x + Math.sin(b.ph) * b.ax;
+    if (b.y < WY + 1){
+      ripples.push({ x, y: WY, r: 1.5, life: 0 });
+      bubbles.splice(i, 1); continue;
+    }
+    ctx.beginPath();
+    ctx.arc(x, b.y, b.r, 0, 6.2832);
+    ctx.strokeStyle = 'rgba(255,255,255,.72)';
+    ctx.lineWidth = .9; ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(x - b.r*.34, b.y - b.r*.34, b.r*.38, 0, 6.2832);
+    ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.fill();
+  }
+
+  // 涟漪
+  for (let i = ripples.length - 1; i >= 0; i--){
+    const r = ripples[i];
+    if (!frozen) r.life += dt;
+    const p = r.life / 1.1;
+    if (p >= 1){ ripples.splice(i, 1); continue; }
+    ctx.beginPath();
+    ctx.ellipse(r.x, r.y, 6 + p * 46, (6 + p * 46) * .22, 0, 0, 6.2832);
+    ctx.strokeStyle = `rgba(255,255,255,${.5 * (1 - p)})`;
+    ctx.lineWidth = 1.1; ctx.stroke();
+  }
+
+  // 雨
+  for (let i = rains.length - 1; i >= 0; i--){
+    const r = rains[i];
+    r.y += r.v * dt; r.x += r.drift * dt;
+    if (r.y > VH + 30){ rains.splice(i, 1); continue; }
+    ctx.beginPath();
+    ctx.moveTo(r.x, r.y); ctx.lineTo(r.x - r.drift * .06, r.y + r.len);
+    ctx.strokeStyle = 'rgba(235,245,248,.62)';
+    ctx.lineWidth = .85; ctx.stroke();
+  }
+
+  // 雪
+  for (let i = snows.length - 1; i >= 0; i--){
+    const s = snows[i];
+    s.y += s.v * dt; s.ph += dt * .9;
+    const x = s.x + Math.sin(s.ph) * s.dr;
+    if (s.y > VH + 8){ snows.splice(i, 1); continue; }
+    ctx.beginPath();
+    ctx.arc(x, s.y, s.r, 0, 6.2832);
+    ctx.fillStyle = 'rgba(255,255,255,.9)'; ctx.fill();
+  }
+
+  // 樱
+  for (let i = petals.length - 1; i >= 0; i--){
+    const p = petals[i];
+    p.x += (p.vx + Math.sin(p.ph) * 12) * dt; p.y += p.vy * dt; p.ph += dt * 1.4; p.rot += p.vr * dt;
+    if (p.y > VH + 12 || p.x < -40 || p.x > VW + 40){ petals.splice(i, 1); continue; }
+    ctx.save();
+    ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, p.r, p.r * .58, 0, 0, 6.2832);
+    ctx.fillStyle = 'rgba(246,206,210,.88)'; ctx.fill();
+    ctx.restore();
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════
+   7. 天象插值 + 变量下发
+   ══════════════════════════════════════════════════════════════ */
+function rgbStr(a, f){ return `rgb(${Math.round(clamp(a[0]*f,0,255))},${Math.round(clamp(a[1]*f,0,255))},${Math.round(clamp(a[2]*f,0,255))})`; }
+
+function ambientStep(dt){
+  const p = PAL[T.season], w = WX[T.weather];
+  const k = 1 - Math.exp(-1.15 * dt);        // 季节色板：慢
+  for (const key in p) for (let i = 0; i < 3; i++) C[key][i] = lerp(C[key][i], p[key][i], k);
+  const k2 = 1 - Math.exp(-1.9 * dt);        // 天气：中
+  for (const key in w) CW[key] = lerp(CW[key], w[key], k2);
+  // 标量
+  for (const key of ['A','gate','mirror','ink','beam','frozen','mis']) S[key] = follow(S[key], T[key], 3.2, dt);
+
+  const f = CW.dim;
+  scene.style.setProperty('--sky-1', rgbStr(C.s1, f));
+  scene.style.setProperty('--sky-2', rgbStr(C.s2, f));
+  scene.style.setProperty('--water-1', rgbStr(C.w1, f));
+  scene.style.setProperty('--water-2', rgbStr(C.w2, f));
+  scene.style.setProperty('--water-3', rgbStr(C.w3, f));
+  scene.style.setProperty('--sun', rgbStr(C.sun, .96));
+  scene.style.setProperty('--leaf', rgbStr(C.leaf, f));
+  scene.style.setProperty('--bloom', rgbStr(C.bloom, f));
+  scene.style.setProperty('--branch', rgbStr(C.branch, Math.min(1, f * 1.02)));
+  scene.style.setProperty('--ghost', rgbStr(C.ghost, 1));
+  scene.style.setProperty('--fog', CW.fog.toFixed(3));
+  scene.style.setProperty('--mirror', S.mirror.toFixed(3));
+  scene.style.setProperty('--gate', S.gate.toFixed(3));
+  scene.style.setProperty('--beam', S.beam.toFixed(3));
+  scene.style.setProperty('--mis', S.mis.toFixed(3));
+  scene.style.setProperty('--wy', WY + 'px');
+}
+
+/* ══════════════════════════════════════════════════════════════
+   8. 分镜脚本（5 拍）
+   ══════════════════════════════════════════════════════════════ */
+const $cap = $('#caption'), $capTxt = $cap.querySelector('.txt');
+function caption(txt){
+  $capTxt.textContent = txt;
+  $cap.classList.remove('on'); void $cap.offsetWidth; $cap.classList.add('on');
+}
+
+const $card = $('#card'), $umb = $('#umbrella'), $gate = $('#gate'), $ink = $('#ink'), $drop = $('#stardrop');
+let cardOn = false;
+
+function setCard(on){
+  if (on === cardOn) return;
+  cardOn = on; $card.classList.toggle('on', on);
+}
+function inkDrop(){
+  const n = byId('a3');
+  $ink.style.left = n.X + 'px';
+  $ink.style.top  = (n.Y - 104) + 'px';
+  $ink.classList.remove('go'); void $ink.offsetWidth; $ink.classList.add('go');
+  setTimeout(() => { byId('a3').card.classList.add('inked'); }, 1350);
+  setTimeout(() => { byId('c4').card.classList.add('inked'); }, 2350);
+}
+function fruitFall(){
+  const s = $('#stars i.big');
+  if (!s) return;
+  const r = s.getBoundingClientRect(), n = byId('c4');
+  $drop.style.left = (r.left + r.width/2 - 3) + 'px';
+  $drop.style.top  = (r.top + r.height/2 - 3) + 'px';
+  $drop.classList.add('go');
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      $drop.style.left = (n.X - 3) + 'px';
+      $drop.style.top  = (n.Y - 3) + 'px';
+    });
+  });
+  setTimeout(() => { $drop.classList.remove('go'); $drop.style.opacity = '0'; byId('c4').card.classList.add('fruitful'); }, 2100);
+}
+
+const BEATS = [
+  { t:0,  cap:'① 春 · 晴　树从水面开始生长。白昼的池塘倒映天空，倒影之上是它本该有的样子。',
+    run(){ Object.assign(T, { season:'spring', weather:'clear', A:.62, frozen:0, gate:0, mirror:0, beam:0, mis:0 }); revealBeat(0); } },
+  { t:13, cap:'② 夏 · 雨　连续报错三次，天色转阴，细雨落下，枝梢焦黑。被证据排除的死路沉到水底，成为沉石。',
+    run(){ Object.assign(T, { season:'summer', weather:'rain', A:.36, mis:1 }); revealBeat(1);
+         $('#stones').classList.add('on'); } },
+  { t:26, cap:'③ 断点　闸门落在下一个边界，水面结成镜子。整幅画面唯一的红，是你要停下来的地方。',
+    run(){ Object.assign(T, { weather:'fog', frozen:1, gate:1, mirror:1 }); setCard(true);
+         const p = byId('p2'); $gate.style.left = p.X + 'px'; $gate.style.top = p.Y + 'px';
+         $umb.style.left = (p.X - 74) + 'px'; $umb.style.top = (p.Y + 26) + 'px';
+         $umb.classList.add('on'); } },
+  { t:39, cap:'④ 落墨　你的指导像一滴墨：悬 → 落 → 散 → 染。四段回执全部落在真实投递上。',
+    run(){ Object.assign(T, { frozen:0, gate:0, mirror:0, season:'autumn', A:.72, mis:0 }); setCard(false);
+         $umb.classList.remove('on'); inkDrop();
+         setTimeout(() => { T.beam = 1; }, 2600);
+         setTimeout(() => { T.beam = 0; }, 7200); } },
+  { t:53, cap:'⑤ 冬 · 雪　验收星落下来，在枝上结成青果。安静收束——这一趟走完了。',
+    run(){ Object.assign(T, { season:'winter', weather:'snow', A:.88, beam:0 }); fruitFall(); } }
+];
+
+let bi = 0, autoBeats = true;
+function beatTick(){
+  if (!autoBeats) return;
+  while (bi < BEATS.length && clock >= BEATS[bi].t){
+    BEATS[bi].run();
+    caption(BEATS[bi].cap);
+    bi++;
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════
+   9. 读数条
+   ══════════════════════════════════════════════════════════════ */
+const $ro = $('#readout');
+const SEA = { spring:'春', summer:'夏', autumn:'秋', winter:'冬' };
+const WEATHER = { clear:'晴', overcast:'阴', rain:'雨', fog:'雾', snow:'雪' };
+let roT = 0;
+function readoutStep(dt){
+  roT += dt; if (roT < .25) return; roT = 0;
+  const pct = Math.round(lerp(.36, .9, S.A) * 100);
+  const grown = NODES.filter(n => n.g > .9 && n.k !== 'root').length;
+  $ro.innerHTML = `◆ ${SEA[T.season]} · ${WEATHER[T.weather]}　｜　天光 <b>${Math.max(36, Math.min(90, pct))}%</b>` +
+    `　·　5 一致 / 2 待验 / 1 受阻` +
+    `　｜　已生长 ${grown} / ${NODES.length - 1} 节点` +
+    (T.mis > .5 ? '　｜　<b>计划错位</b> 1 处' : '') +
+    (T.frozen > .5 ? '　｜　<b>已定格</b>（工作仍在继续）' : '');
+}
+
+/* ══════════════════════════════════════════════════════════════
+   10. 主循环
+   ══════════════════════════════════════════════════════════════ */
+let last = performance.now();
+function frame(now){
+  let dt = (now - last) / 1000; last = now;
+  dt = Math.min(dt, .05);
+  clock += dt;
+  beatTick();
+  ambientStep(dt);
+  growUpdate();
+  fxStep(dt);
+  readoutStep(dt);
+  requestAnimationFrame(frame);
+}
+
+/* ══════════════════════════════════════════════════════════════
+   11. 交互
+   ══════════════════════════════════════════════════════════════ */
+function syncChips(){
+  document.querySelectorAll('[data-season]').forEach(b => b.classList.toggle('on', b.dataset.season === T.season));
+  document.querySelectorAll('[data-weather]').forEach(b => b.classList.toggle('on', b.dataset.weather === T.weather));
+}
+document.querySelectorAll('[data-season]').forEach(b => b.addEventListener('click', () => {
+  autoBeats = false; T.season = b.dataset.season; syncChips();
+}));
+document.querySelectorAll('[data-weather]').forEach(b => b.addEventListener('click', () => {
+  autoBeats = false; T.weather = b.dataset.weather; syncChips();
+}));
+$('#replay').addEventListener('click', () => {
+  location.href = location.pathname;         // 最简单可靠的重播
+});
+$('#noatmos').addEventListener('click', e => {
+  const on = document.body.classList.toggle('noatmos');
+  e.currentTarget.textContent = on ? '恢复氛围' : '关掉氛围';
+});
+
+/* ══════════════════════════════════════════════════════════════
+   12. 启动
+   ══════════════════════════════════════════════════════════════ */
+function buildAll(){
+  layout();
+  sizeFx();
+  buildTree();
+  buildGhost();
+  buildPlan();
+  placeStones();
+  buildCards();
+  placeCards();
+  // 验收星
+  const stars = $('#stars');
+  stars.replaceChildren();
+  [[.14,.44,true,'验收 · 复现成功'],[.31,.22,false,''],[.61,.30,false,''],[.74,.50,true,'验收 · 无越界改动'],[.47,.15,false,'']]
+    .forEach(([x,y,big,label]) => {
+      const i = document.createElement('i');
+      if (big) i.className = 'big' + (label ? ' lbl' : '');
+      i.dataset.t = label || '';
+      i.style.left = (x * 100) + '%'; i.style.top = (y * 100) + '%';
+      stars.append(i);
+    });
+  // 若带 ?t= 参数，先把对应拍次全部落地
+  syncChips();
+}
+
+buildAll();
+window.addEventListener('resize', () => {
+  const keep = NODES.map(n => n.t0);
+  buildAll();
+  NODES.forEach((n,i) => { if (keep[i] !== undefined) n.t0 = clock - 2; });
+  growUpdate();
+});
+
+/* 定帧模式（?still=1&t=30）：不依赖 rAF，把 0→t 秒逐帧算完，用于出海报帧 */
+const STILL = params.has('still');
+const T_STOP = params.has('t') ? (parseFloat(params.get('t')) || 0) : 0;
+if (params.has('plain')) document.body.classList.add('noatmos');
+
+if (STILL){
+  clock = 0;
+  const step = 1 / 60;
+  let guard = 0;
+  while (clock < T_STOP && guard++ < 30000){
+    clock += step;
+    beatTick(); ambientStep(step); growUpdate(); fxStep(step); readoutStep(step);
+  }
+  readoutStep(1);                         // 强制刷一次读数条
+} else {
+  if (T_STOP > 0){
+    for (const b of BEATS) if (T_STOP >= b.t) { b.run(); bi = BEATS.indexOf(b) + 1; }
+    caption(BEATS[Math.max(0, bi - 1)].cap);
+    NODES.forEach(n => { if (n.t0 !== undefined) n.t0 = Math.min(n.t0, clock - 3); });
+    ambientStep(1); growUpdate();
+  } else {
+    caption('开演前：这是一片白昼的池塘。水面之上是计划，水面之下是实际。');
+  }
+  requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>

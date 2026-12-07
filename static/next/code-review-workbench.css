@@ -1,0 +1,6 @@
+.code-review-workbench{margin:1rem 0;padding:1rem;border:1px solid #cbdcd3;border-radius:12px;background:#f5f7f6;color:#182c29}
+.code-review-workbench summary{font-weight:650;cursor:pointer}.code-review-workbench button{margin:.25rem;padding:.5rem}
+.code-review-workbench textarea,.code-review-workbench select{display:block;width:100%;max-width:100%;box-sizing:border-box;margin:.4rem 0;padding:.5rem;background:#fff;color:#182c29;border:1px solid #cbdcd3}
+.code-review-workbench pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:26rem;overflow:auto;font-size:.82rem}
+.code-review-workbench article,.code-review-workbench details details{border:1px solid #d9ded9;border-radius:8px;padding:.6rem;margin:.5rem 0;background:#fff}
+.review-file-picker{max-height:15rem;overflow:auto}.review-file-picker label{display:block;padding:.25rem}.code-review-workbench [data-located-line]{outline:2px solid #bd8a35}

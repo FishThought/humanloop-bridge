@@ -3,7 +3,7 @@
       name: 'dsh-plugin-humanloop-bridge'
       config:
         host: "127.0.0.1"
-        port: 8766
+        port: 8777
         autoStart: true
         localLoopbackNoAuth: true
 
@@ -12,4 +12,4 @@
       config:
         serverName: humanloop
         transport: streamable-http
-        url: "http://127.0.0.1:8766/mcp"
+        url: "http://127.0.0.1:8777/mcp"

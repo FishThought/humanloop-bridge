@@ -10,17 +10,28 @@ import os
 from pathlib import Path
 import sys
 import threading
+import time
 import traceback
+from contracts import ContractError
+from delivery_matrix import project_delivery
 from typing import Any, Optional
 import urllib.parse
 
-from brancher import create_branch
+from brancher import create_branch, get_build, BuildFailure
 from cli import init_dsh_project
+from dsh_catalog import catalog as dsh_catalog_snapshot
 from dsh_log_parser import discover_dsh_logs, sync_dsh_log
 from mcp_protocol import McpHandler
 from store import BridgeStore
+from trace_ui import TraceUIService
 
-SERVER_VERSION = "0.1.5"
+from build_identity import loaded_identity
+from trusted_readers import TrustedReaders,BranchConflict
+from anchor_branches import AnchorBranches
+from branch_compare import compare as compare_branches
+
+SERVER_BUILD = loaded_identity()
+SERVER_VERSION = SERVER_BUILD["package_version"]
 MAX_BODY_BYTES = 16 * 1024 * 1024
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 STATIC_TYPES = {
@@ -29,7 +40,26 @@ STATIC_TYPES = {
     ".css": "text/css; charset=utf-8",
     ".svg": "image/svg+xml",
     ".json": "application/json; charset=utf-8",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".ico": "image/x-icon",
+    ".woff2": "font/woff2",
 }
+
+
+def load_reader_sources(data_dir,explicit_config=None):
+    """Local startup configuration only; explicit failures never fall back."""
+    from continuation_build import _no_links
+    selected=explicit_config or os.environ.get('HLB_READER_SOURCES_CONFIG')
+    path=Path(selected) if selected else Path(data_dir)/'reader-sources.json'
+    path=path.expanduser().absolute()
+    _no_links(path)
+    if not selected and not path.exists():return {}
+    value=json.loads(path.read_text(encoding='utf-8'))
+    if not isinstance(value,dict):raise ValueError('reader_sources_config_object_required')
+    return value
 
 
 class _BridgeThreadingHTTPServer(ThreadingHTTPServer):
@@ -48,12 +78,21 @@ class BridgeApp:
         auth_token: Optional[str] = None,
         keepalive_interval: float = 15.0,
         extra_humanloop_prefixes: tuple[str, ...] = (),
+        reader_sources=None,
     ) -> None:
+        self.closing = threading.Event()
+        self.trace_ui = None
+        self.trace_ui_lock = threading.Lock()
         self.store = BridgeStore(data_dir, extra_humanloop_prefixes=extra_humanloop_prefixes)
+        self.readers=TrustedReaders(self.store,reader_sources if reader_sources is not None else load_reader_sources(data_dir))
+        self.store.tasks.decisions.readers=self.readers
+        self.store.tasks.explanations.readers=self.readers
+        self.store.tasks.receipt_provider=self.readers.receipt_for
+        self.anchor_branches=AnchorBranches(self.store,self.readers)
         self.auth_enabled = auth_enabled
         self.auth_token = self.store.ensure_auth_token(auth_token) if auth_enabled else None
         self.mcp = McpHandler(self.store, keepalive_interval=keepalive_interval)
-        self.server_url = "http://127.0.0.1:8766"
+        self.server_url = "http://127.0.0.1:8777"
 
     def check_auth(self, headers: Any, query: dict[str, list[str]]) -> bool:
         if not self.auth_enabled or not self.auth_token:
@@ -158,14 +197,31 @@ def _make_handler(app: BridgeApp) -> type[BaseHTTPRequestHandler]:
 
         def do_GET(self) -> None:
             path, query = self._parsed()
+            if path=='/reader':
+                from translator.observer import READER_HTML
+                raw=READER_HTML.encode('utf-8');self.send_response(200)
+                self.send_header('Content-Type','text/html; charset=utf-8');self.send_header('Content-Length',str(len(raw)))
+                self.send_header('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+                self.send_header('Cache-Control','no-store');self.end_headers();self.wfile.write(raw);return
+            if path.startswith('/reader-assets/'):
+                from translator.observer import READER_ASSETS
+                name=path[len('/reader-assets/'):];raw=READER_ASSETS.get(name)
+                if raw is None:self._send_json(404,{'error':'reader_asset_missing'});return
+                self.send_response(200);self.send_header('Content-Type','text/css; charset=utf-8' if name.endswith('.css') else 'text/javascript; charset=utf-8')
+                self.send_header('X-Content-Type-Options','nosniff');self.send_header('Content-Length',str(len(raw)));self.end_headers();self.wfile.write(raw);return
             if path in ("/", "/index.html"):
+                if (STATIC_DIR / "next" / "index.html").is_file():
+                    raw_query = urllib.parse.urlsplit(self.path).query
+                    location = "/static/next/index.html" + (f"?{raw_query}" if raw_query else "")
+                    self._send_empty(302, extra_headers={"Location": location, "Cache-Control": "no-store"})
+                    return
                 self._send_static("index.html")
                 return
             if path.startswith("/static/"):
                 self._send_static(path[len("/static/"):])
                 return
             if path == "/api/health":
-                self._send_json(200, {"ok": True, "auth_required": app.auth_enabled, "version": SERVER_VERSION})
+                self._send_json(200, {"ok": True, "auth_required": app.auth_enabled, "version": SERVER_VERSION, "capabilities": SERVER_BUILD["capabilities"], "build": SERVER_BUILD})
                 return
             if path == "/mcp":
                 if not self._require_auth(query):
@@ -179,8 +235,104 @@ def _make_handler(app: BridgeApp) -> type[BaseHTTPRequestHandler]:
             if not self._require_auth(query):
                 return
 
+            if path.startswith('/api/trace-ui/'):
+                self._trace_ui_route('GET', path);return
             parts = [p for p in path.strip("/").split("/") if p]
             try:
+                if len(parts)>=4 and parts[:2]==['api','readers']:
+                    if len(parts)==5 and parts[3]=='study':
+                        service=app.store.tasks.study
+                        if parts[4]=='candidates':value=service.candidates(parts[2],(query.get('snapshot_id') or [''])[0])
+                        elif parts[4]=='state':value=service.state(parts[2],(query.get('session_id') or [''])[0])
+                        elif parts[4]=='sessions':value=service.sessions(parts[2],(query.get('snapshot_id') or [None])[0])
+                        else:raise ValueError('study_unknown_action')
+                        self._send_json(200,value);return
+                    if len(parts)==5 and parts[3:]==['explanations','state']:
+                        self._send_json(200,app.store.tasks.explanations.state(parts[2],(query.get('snapshot_id') or [None])[0]));return
+                    suffix='/'.join(parts[3:]);query_string=urllib.parse.urlsplit(self.path).query
+                    route='/api/reader/'+suffix+('?' + query_string if query_string else '')
+                    from translator.observer import READER_BUILD
+                    self._send_json(200,app.readers.reader_view(parts[2],route,READER_BUILD));return
+                if parts==['api','branches','sources']:
+                    self._send_json(200,app.readers.sources_view());return
+                if parts==['api','branches','compare']:
+                    left=(query.get('left') or [''])[0];right=(query.get('right') or [''])[0]
+                    self._send_json(200,compare_branches(app.anchor_branches,left,right));return
+                if len(parts)==4 and parts[:3]==['api','branches','builds']:
+                    self._send_json(200,app.anchor_branches.get(parts[3]));return
+                if parts == ['api', 'dsh', 'catalog']:
+                    self._send_json(200, dsh_catalog_snapshot())
+                    return
+                if parts == ['api', 'hosts']:
+                    with app.store.lock:
+                        rows = app.store.tasks.db.execute('SELECT data FROM hosts ORDER BY rowid DESC').fetchall()
+                        self._send_json(200, {'hosts': [json.loads(r['data']) for r in rows]})
+                    return
+                if parts == ['api', 'tasks']:
+                    q = lambda name, default: (query.get(name) or [default])[0]
+                    rows = app.store.tasks.list_tasks(q('host_key', None), q('limit', '50'), q('offset', '0'), brief=True)
+                    self._send_json(200, {'tasks': rows, 'next_offset': int(q('offset', '0'))+len(rows) if len(rows)==min(int(q('limit', '50')),100) else None})
+                    return
+                if parts == ['api', 'task-migration']:
+                    self._send_json(200, app.store.tasks.migration_report()); return
+                if len(parts)==3 and parts[:2]==['api','operations']:
+                    self._send_json(200, app.store.tasks.operation(parts[2])); return
+                if len(parts)==3 and parts[:2]==['api','continuations']:
+                    self._send_json(200, get_build(app.store, parts[2])); return
+                if len(parts)==3 and parts[:2]==['api','tasks']:
+                    self._send_json(200, {'task':app.store.get_session(parts[2])}); return
+                if len(parts)==4 and parts[:2]==['api','tasks'] and parts[3]=='export':
+                    self._send_json(200, app.store.tasks.export(parts[2])); return
+                if len(parts)==4 and parts[:2]==['api','tasks'] and parts[3]=='control':
+                    self._send_json(200,app.store.tasks.controls.state(parts[2]));return
+                if len(parts)>=4 and parts[:2]==['api','tasks']:
+                    rt=app.store.tasks;tid=parts[2];suffix='/'.join(parts[3:])
+                    if suffix=='contracts':
+                        self._send_json(200,rt.contracts.get(tid));return
+                    if suffix=='reader-links':
+                        from translator.observer import READER_BUILD
+                        self._send_json(200,app.readers.reader_links(tid,READER_BUILD));return
+                    if suffix=='verification/receipts':
+                        self._send_json(200,rt.verification.list(tid));return
+                    if suffix=='delivery-matrix':
+                        self._send_json(200,project_delivery(rt,tid));return
+                    if suffix=='assistant':
+                        self._send_json(200,rt.assistant.state(tid));return
+                    if suffix=='decision-sources':
+                        self._send_json(200,rt.decisions.sources(tid));return
+                    if suffix=='architecture-cards':
+                        self._send_json(200,rt.reviews.architecture(tid));return
+                    if suffix=='code-review/catalog':
+                        self._send_json(200,rt.reviews.catalog(tid));return
+                    if len(parts)==5 and parts[3]=='review-contexts':
+                        value=rt.reviews.load(tid,parts[4])
+                        self._send_json(200,dict(context=rt.reviews.public(value),validity=rt.reviews.status(tid,parts[4])));return
+                    if len(parts)==6 and parts[3:5]==['assistant','jobs']:
+                        self._send_json(200,rt.assistant.public(rt.assistant.job(tid,parts[5])));return
+                    if len(parts)==5 and parts[3]=='decision-contexts':
+                        context=rt.decisions.load(tid,parts[4])
+                        self._send_json(200,dict(context=rt.decisions.public(context),validity=rt.decisions.status(tid,parts[4])));return
+                if len(parts)==4 and parts[:2]==['api','hosts'] and parts[3]=='binding':
+                    self._send_json(200, app.store.tasks.binding(parts[2])); return
+                if len(parts)==4 and parts[:2]==['api','hosts'] and parts[3]=='events':
+                    host=parts[2]; app.store.tasks.data('hosts',host)
+                    after=int(self.headers.get('Last-Event-ID') or (query.get('after') or ['0'])[0])
+                    self.send_response(200); self.send_header('Content-Type','text/event-stream')
+                    self.send_header('Cache-Control','no-store'); self.send_header('Connection','close'); self.end_headers()
+                    self.close_connection=True
+                    deadline=time.monotonic()+25; first=True
+                    while time.monotonic()<deadline and not app.closing.is_set():
+                        events=app.store.tasks.events(host,after)
+                        if events or first:
+                            if events: after=events[-1]['seq']
+                            payload=json.dumps(app.store.tasks.binding(host),ensure_ascii=False)
+                            raw='id: %d\ndata: %s\n\n'%(after,payload); first=False
+                        else: raw=': heartbeat\n\n'
+                        try:
+                            self.wfile.write(raw.encode('utf-8')); self.wfile.flush()
+                        except (BrokenPipeError,ConnectionResetError,OSError): return
+                        app.closing.wait(.5)
+                    return
                 if parts == ["api", "runtime-info"]:
                     self._send_json(200, {
                         "plugin_dir": str(Path(__file__).resolve().parent),
@@ -201,6 +353,9 @@ def _make_handler(app: BridgeApp) -> type[BaseHTTPRequestHandler]:
                     sid = parts[2]
                     meta = app.store.get_session(sid)
                     self._send_json(200, {"session": meta, "family": app.store.family_lineage(sid)})
+                    return
+                if len(parts) == 4 and parts[:2] == ["api", "sessions"] and parts[3] == "workflow":
+                    self._send_json(200, {"workflow": app.store.planning.get(parts[2])})
                     return
                 if len(parts) == 4 and parts[:2] == ["api", "sessions"] and parts[3] == "cards":
                     sid = parts[2]
@@ -225,7 +380,7 @@ def _make_handler(app: BridgeApp) -> type[BaseHTTPRequestHandler]:
             except KeyError as exc:
                 self._send_json(404, {"error": str(exc)})
             except ValueError as exc:
-                self._send_json(400, {"error": str(exc)})
+                self._send_json(exc.status if isinstance(exc,ContractError) else 409 if isinstance(exc,BranchConflict) else 400, {"error": str(exc)})
             except RuntimeError as exc:
                 self._send_json(500, {"error": str(exc)})
             except Exception as exc:  # noqa: BLE001
@@ -243,7 +398,33 @@ def _make_handler(app: BridgeApp) -> type[BaseHTTPRequestHandler]:
                 app.mcp.delete_session(mcp_sid)
                 self._send_empty(204)
                 return
-            self._send_json(404, {"error": f"not found: {path}"})
+            parts = [p for p in path.strip("/").split("/") if p]
+            try:
+                if len(parts) == 3 and parts[:2] == ["api", "tasks"]:
+                    raise ValueError('legacy_delete_disabled_use_fenced_POST_delete')
+                self._send_json(404, {"error": f"not found: {path}"})
+            except KeyError as exc:
+                self._send_json(404, {"error": str(exc)})
+            except ValueError as exc:
+                self._send_json(409 if isinstance(exc,BranchConflict) else 400, {"error": str(exc)})
+            except Exception as exc:  # noqa: BLE001
+                traceback.print_exc(file=sys.stderr)
+                self._send_json(500, {"error": f"{type(exc).__name__}: {exc}"})
+
+        def _trace_ui_route(self, method, path):
+            with app.trace_ui_lock:
+                if app.trace_ui is None:app.trace_ui=TraceUIService(app.server_url,app.store.data_dir/'trace-ui')
+            from trace_ui import dispatch
+            headers={k:self.headers[k] for k in ('Authorization','X-HLB-Token') if k in self.headers}
+            try:
+                body=None
+                if method=='POST':body=self._read_json_body()
+                value,ctype=dispatch(app.trace_ui,method,path,body,headers)
+                if ctype=='application/zip':
+                    self.send_response(200);self.send_header('Content-Type',ctype);self.send_header('Content-Disposition','attachment; filename="humanloop-family.zip"');self.send_header('Content-Length',str(len(value)));self.end_headers();self.wfile.write(value)
+                else:self._send_json(200,value)
+            except (ValueError,KeyError) as exc:self._send_json(400,{'error':str(exc)})
+            except Exception as exc:self._send_json(502,{'error':type(exc).__name__+': trace service unavailable'})
 
         # ---------- POST ----------
 
@@ -256,16 +437,113 @@ def _make_handler(app: BridgeApp) -> type[BaseHTTPRequestHandler]:
                 self._handle_mcp_post(query)
                 return
 
+            if path.startswith('/api/trace-ui/'):
+                self._trace_ui_route('POST',path);return
+
             try:
                 body = self._read_json_body()
                 if not isinstance(body, dict):
                     raise ValueError("JSON body must be an object")
             except (ValueError, json.JSONDecodeError) as exc:
-                self._send_json(400, {"error": str(exc)})
+                self._send_json(409 if isinstance(exc,BranchConflict) else 400, {"error": str(exc)})
                 return
 
             parts = [p for p in path.strip("/").split("/") if p]
             try:
+                if len(parts)==5 and parts[:2]==['api','readers'] and parts[3]=='explanations':
+                    service=app.store.tasks.explanations
+                    if parts[4]=='context':result=service.prepare(parts[2],body)
+                    elif parts[4] in ('jobs','cancel'):result=service.change(parts[2],parts[4],body)
+                    else:raise ValueError('explanation_unknown_action')
+                    self._send_json(200,result);return
+                if len(parts)==5 and parts[:2]==['api','readers'] and parts[3]=='study':
+                    service=app.store.tasks.study
+                    if parts[4]=='sessions':result=service.create(parts[2],body)
+                    elif parts[4]=='delete':result=service.delete(parts[2],body)
+                    else:result=service.change(parts[2],parts[4],body)
+                    self._send_json(200,result);return
+                if parts == ['api', 'dsh', 'attach']:
+                    ext_id = body.get('external_session_id')
+                    item = next((x for x in dsh_catalog_snapshot().get('sessions', []) if x.get('id') == ext_id), None)
+                    if not item:
+                        raise ValueError('session not found in current user catalog')
+                    mode = body.get('mode', 'card')
+                    if mode not in ('card', 'off', 'auto_step'):
+                        raise ValueError('invalid breakpoint mode')
+                    with app.store.lock:
+                        rows = app.store.tasks.db.execute('SELECT data FROM hosts').fetchall()
+                        reused = any(
+                            (json.loads(r['data']).get('external_session_id') == item['id']
+                             and json.loads(r['data']).get('namespace') == 'desktop')
+                            for r in rows
+                        )
+                    host = app.store.tasks.register(
+                        item['id'],
+                        'desktop',
+                        item.get('workspace_dir'),
+                        item.get('title'),
+                    )
+                    self._send_json(200, {
+                        'host': host,
+                        'reused': reused,
+                        'catalog_session': item,
+                        'instruction': '宿主已收录，尚未创建任务。需要观测时新建任务；接入确认后正常发送需求即可。',
+                    })
+                    return
+                if parts==['api','hosts']:
+                    h=app.store.tasks.register(body.get('external_session_id'),body.get('namespace','desktop'),body.get('workspace_dir'),body.get('title'))
+                    self._send_json(200, {'host':h}); return
+                if parts==['api','task-migration']:
+                    self._send_json(200,app.store.tasks.migrate(body.get('session_ids'),body.get('request_id')));return
+                if parts==['api','branches','preview']:
+                    allowed={'source_id','anchor_id','guidance','include_postscript','postscript_snapshot_id','mode'}
+                    if not isinstance(body,dict) or set(body)-allowed or not {'source_id','anchor_id'}<=set(body):raise BranchConflict('invalid_branch_preview_fields')
+                    prepared=app.readers.read(**body)
+                    self._send_json(200,dict(source_id=body['source_id'],brief=prepared['brief']));return
+                if parts==['api','branches','from-anchor']:
+                    result=app.anchor_branches.create(body)
+                    self._send_json(409 if result['status']=='failed' else 202 if result['status']=='preparing' else 201,result);return
+                if parts==['api','tasks']:
+                    r=app.store.tasks.create(body.get('host_key'),body.get('title'),body.get('objective'),body.get('request_id'),body.get('expected_binding_revision'),body.get('max_steps',5),body.get('activate',True),body.get('launch',False))
+                    self._send_json(201,r); return
+                if len(parts)==4 and parts[:2]==['api','tasks'] and parts[3]=='bind-host':
+                    self._send_json(200,app.store.tasks.bind_branch(parts[2],body.get('host_key'),body.get('request_id'),body.get('expected_binding_revision')));return
+                if len(parts)==4 and parts[:2]==['api','tasks'] and parts[3]=='actions':
+                    r=app.store.tasks.operator_action(parts[2],body)
+                    self._send_json(200,r); return
+                if len(parts)==4 and parts[:2]==['api','tasks'] and parts[3]=='control':
+                    self._send_json(200,app.store.tasks.controls.apply(parts[2],body));return
+                if len(parts)==4 and parts[:2]==['api','tasks'] and parts[3]=='decision-contexts':
+                    self._send_json(200,app.store.tasks.decisions.prepare(parts[2],body));return
+                if len(parts)==4 and parts[:2]==['api','tasks'] and parts[3]=='architecture-cards':
+                    self._send_json(200,app.store.tasks.reviews.save_architecture(parts[2],body));return
+                if len(parts)==4 and parts[:2]==['api','tasks'] and parts[3]=='review-contexts':
+                    self._send_json(200,app.store.tasks.reviews.prepare(parts[2],body));return
+                if len(parts)>=5 and parts[:2]==['api','tasks']:
+                    rt=app.store.tasks;tid=parts[2];group=parts[3];action=parts[4]
+                    if len(parts)==5 and group=='contracts' and action in ('drafts','confirm','revoke'):
+                        self._send_json(200,rt.contracts.mutate(tid,action,body));return
+                    if len(parts)==5 and group=='verification' and action=='prepare':
+                        self._send_json(200,rt.verification.prepare(tid,body));return
+                    if len(parts)==5 and group=='verification' and action=='observe':
+                        self._send_json(200,rt.verification.observe(tid,body));return
+                    if len(parts)==5 and group=='assistant' and action in ('settings','jobs','answers'):
+                        self._send_json(200,rt.assistant.change(tid,action,body));return
+                    if len(parts)==7 and group=='assistant' and action=='jobs' and parts[6]=='cancel':
+                        if body.get('job_id',parts[5])!=parts[5]:raise ContractError('assistant.job_id_conflict',409)
+                        self._send_json(200,rt.assistant.change(tid,'cancel',dict(body,job_id=parts[5])));return
+                if len(parts)==4 and parts[:2]==['api','tasks'] and parts[3]=='delete':
+                    r=app.store.tasks.operator_delete(parts[2],body)
+                    self._send_json(200,r); return
+                if len(parts)==4 and parts[:2]==['api','hosts'] and parts[3]=='ack':
+                    r=app.store.tasks.acknowledge(parts[2],body.get('revision'),body.get('busy'),body.get('runtime_id'))
+                    self._send_json(200,r); return
+                if parts==['api','runtime','delivery']:
+                    self._send_json(200,app.store.tasks.delivery(body.get('host_key'),body.get('runtime_id'),body.get('delivery_id'),body.get('status'),body.get('error')));return
+                if parts==['api','runtime','pre']:
+                    self._send_json(200,app.store.tasks.pre(body)); return
+                if parts==['api','runtime','post']:
+                    self._send_json(200,app.store.tasks.post(body)); return
                 # Hook endpoints
                 if parts == ["api", "hooks", "pre"]:
                     res = app.store.handle_pre_tool(
@@ -303,6 +581,39 @@ def _make_handler(app: BridgeApp) -> type[BaseHTTPRequestHandler]:
                     self._send_json(200, res)
                     return
 
+                if len(parts) == 5 and parts[:2] == ["api", "sessions"] and parts[3] == "workflow":
+                    sid, op = parts[2], parts[4]
+                    if op in ('configure','decide') and app.store.tasks.is_task(sid):
+                        self._send_json(200,app.store.tasks.operator_workflow(sid,op,body));return
+                    if op!='progress' or body.get('active_step_ids') is not None or body.get('ack_ids'):
+                        app.store.tasks.assert_control(sid,body.get('run_id'),body.get('epoch'),require_fence=True)
+                    if op == "configure":
+                        result = app.store.planning.configure(sid, body.get("max_steps", 5), body.get("discovery_budget", 5))
+                    elif op == "plan":
+                        result = app.store.planning.plan(sid, body.get("steps"), body.get("base_revision"), body.get("next_window", False), body.get("reason", ""))
+                    elif op == "progress":
+                        result = app.store.planning.progress(sid, body.get("plan_revision"), body.get("active_step_ids"), body.get("ack_ids"))
+                    elif op == "checkpoint":
+                        cid = app.store.planning.checkpoint(sid, body.get("plan_revision"), body.get("updates"), body.get("active_step_ids"), title=body.get("title") or "阶段打卡", problem=body.get("problem") or "进展汇报", plan=body.get("plan") or "继续执行")
+                        result = {"checkpoint_id": cid, "workflow": app.store.planning.get(sid)}
+                    elif op == "decide":
+                        with app.store.tasks.tx():
+                            prior_decision=body.get('decision_id') in (app.store.planning.get(sid) or {}).get('decisions',{})
+                            had_waiter = app.store.has_active_waiter(sid, str(body.get("checkpoint_id") or ""))
+                            result = app.store.planning.decide(sid, body.get("checkpoint_id"), body.get("plan_revision"), body.get("action"), body.get("decision_id"), body.get("one_shot", ""), body.get("persistent"), body.get("revoke"))
+                            key='decision:'+sid+':'+str(body.get('decision_id'))
+                            if prior_decision:
+                                prior=app.store.tasks.db.execute('SELECT data FROM deliveries WHERE request_id=?',(key,)).fetchone()
+                                wakeup=json.loads(prior['data']) if prior else None
+                            else:wakeup = app.store.tasks.maybe_wakeup_after_decision(sid, body.get("checkpoint_id"), body.get("action"), had_active_waiter=had_waiter, request_id=key)
+                        if wakeup:
+                            result = dict(result, wakeup_delivery=wakeup)
+                    else:
+                        raise ValueError("unknown workflow operation")
+                    self._send_json(200, result)
+                    return
+                if len(parts)==4 and parts[:2]==['api','sessions'] and parts[3] in ('pause','mode'):
+                    app.store.tasks.assert_control(parts[2],body.get('run_id'),body.get('epoch'),require_fence=True)
                 # Session control endpoints
                 if parts == ["api", "sessions"]:
                     meta = app.store.create_session(
@@ -317,12 +628,17 @@ def _make_handler(app: BridgeApp) -> type[BaseHTTPRequestHandler]:
 
                 if len(parts) == 4 and parts[:2] == ["api", "sessions"] and parts[3] == "pause":
                     sid = parts[2]
+                    if app.store.tasks.is_task(sid):
+                        control=dict(body,action='pause')
+                        control.pop('reason',None)
+                        self._send_json(200,app.store.tasks.controls.apply(sid,control));return
                     meta = app.store.request_manual_pause(sid, reason=str(body.get("reason") or "操作员手动下断点"))
                     self._send_json(200, {"session": meta})
                     return
 
                 if len(parts) == 4 and parts[:2] == ["api", "sessions"] and parts[3] == "mode":
                     sid = parts[2]
+                    if app.store.tasks.is_task(sid):raise ValueError('managed_task_legacy_mode_disabled_use_fenced_controls')
                     meta = app.store.update_mode(
                         sid,
                         mode=body.get("mode"),
@@ -335,6 +651,7 @@ def _make_handler(app: BridgeApp) -> type[BaseHTTPRequestHandler]:
 
                 if len(parts) == 6 and parts[:2] == ["api", "sessions"] and parts[3] == "checkpoints" and parts[5] == "decide":
                     sid, cid = parts[2], parts[4]
+                    if app.store.tasks.is_task(sid):raise ValueError('managed_task_requires_workflow_decision')
                     card = app.store.decide_checkpoint(
                         sid,
                         cid,
@@ -354,8 +671,12 @@ def _make_handler(app: BridgeApp) -> type[BaseHTTPRequestHandler]:
                         title=body.get("title"),
                         target_dir=body.get("target_dir"),
                         strategy=str(body.get("strategy") or "copy"),
+                        request_id=body.get('request_id'),
+                        guidance_ids=body.get('guidance_ids'),
+                        relation_type=body.get('relation_type', 'continuation'),
+                        reason=body.get('reason', ''),
                     )
-                    self._send_json(201, res)
+                    self._send_json(202 if res['status']=='preparing' else 409 if res['status']=='failed' else 201, res)
                     return
 
                 if len(parts) == 4 and parts[:2] == ["api", "sessions"] and parts[3] == "import-dsh-log":
@@ -401,7 +722,9 @@ def _make_handler(app: BridgeApp) -> type[BaseHTTPRequestHandler]:
             except FileNotFoundError as exc:
                 self._send_json(404, {"error": str(exc)})
             except ValueError as exc:
-                self._send_json(400, {"error": str(exc)})
+                self._send_json(exc.status if isinstance(exc,ContractError) else 409 if isinstance(exc,BranchConflict) else 400, {"error": str(exc)})
+            except BuildFailure as exc:
+                self._send_json(409, {'error': str(exc), 'operation': exc.operation})
             except RuntimeError as exc:
                 self._send_json(500, {"error": str(exc)})
             except Exception as exc:  # noqa: BLE001
@@ -474,12 +797,13 @@ class BridgeServer:
         self,
         *,
         host: str = "127.0.0.1",
-        port: int = 8766,
+        port: int = 8777,
         data_dir: Path | str = Path(__file__).resolve().parent / ".runtime",
         auth_enabled: bool = True,
         auth_token: Optional[str] = None,
         keepalive_interval: float = 15.0,
         extra_humanloop_prefixes: tuple[str, ...] = (),
+        reader_sources=None,
     ) -> None:
         self.app = BridgeApp(
             data_dir,
@@ -487,6 +811,7 @@ class BridgeServer:
             auth_token=auth_token,
             keepalive_interval=keepalive_interval,
             extra_humanloop_prefixes=extra_humanloop_prefixes,
+            reader_sources=reader_sources,
         )
         self.httpd = _BridgeThreadingHTTPServer((host, port), _make_handler(self.app))
         self.host, self.port = self.httpd.server_address[0], int(self.httpd.server_address[1])
@@ -505,6 +830,7 @@ class BridgeServer:
         self.httpd.serve_forever()
 
     def close(self) -> None:
+        self.app.closing.set()
         self.httpd.shutdown()
         self.httpd.server_close()
         if self._thread is not None:
@@ -514,7 +840,7 @@ class BridgeServer:
 def main() -> int:
     parser = argparse.ArgumentParser(description="HumanLoop Bridge Server")
     parser.add_argument("--host", default=os.environ.get("HLB_HOST", "127.0.0.1"))
-    parser.add_argument("--port", type=int, default=int(os.environ.get("HLB_PORT", "8766")))
+    parser.add_argument("--port", type=int, default=int(os.environ.get("HLB_PORT", "8777")))
     parser.add_argument(
         "--data-dir",
         default=os.environ.get("HLB_DATA_DIR", str(Path(__file__).resolve().parent / ".runtime")),
@@ -522,6 +848,7 @@ def main() -> int:
     parser.add_argument("--no-auth", action="store_true", help="Disable X-HLB-Token authentication")
     parser.add_argument("--token", default=os.environ.get("HLB_TOKEN"))
     parser.add_argument("--keepalive-interval", type=float, default=15.0)
+    parser.add_argument('--reader-sources-config',help='Private server-owned JSON mapping source IDs to persistent reader paths; never sent by browser')
     args = parser.parse_args()
 
     srv = BridgeServer(
@@ -531,6 +858,7 @@ def main() -> int:
         auth_enabled=not args.no_auth,
         auth_token=args.token,
         keepalive_interval=args.keepalive_interval,
+        reader_sources=load_reader_sources(args.data_dir,args.reader_sources_config),
     )
     print(f"HumanLoop Bridge listening on {srv.base_url}", flush=True)
     if srv.app.auth_enabled:

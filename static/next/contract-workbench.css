@@ -1,0 +1,10 @@
+.contract-workbench {margin:1rem 0;padding:1rem;border:1px solid #cbdcd3;border-radius:12px;background:#f5f7f6;color:#182c29}
+.contract-workbench summary {cursor:pointer;font-weight:650;color:#1f6f54}
+.contract-workbench textarea,.contract-workbench select {display:block;box-sizing:border-box;max-width:100%;width:100%;margin:.4rem 0;padding:.6rem;border:1px solid #cbdcd3;background:#fff;border-radius:6px;color:#182c29}
+.contract-workbench fieldset,.contract-workbench article {margin:.6rem 0;padding:.7rem;border:1px solid #cbdcd3;border-radius:8px}
+.contract-workbench label {display:block;margin:.5rem 0;padding:.6rem;background:#fff}
+.contract-workbench pre {white-space:pre-wrap;overflow-wrap:anywhere;max-height:22rem;overflow:auto;font-size:.85rem}
+.contract-workbench button {margin:.25rem;padding:.45rem .65rem}
+.contract-workbench [data-verification=verified] {border-color:#147961;color:#147961}
+.contract-workbench [data-verification=stale] {border-color:#bc8328;color:#946113}
+.contract-workbench [data-verification=not_assessed],.contract-workbench [data-verification=observed_only] {color:#586f67}

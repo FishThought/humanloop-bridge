@@ -1,0 +1,20 @@
+/* Original HumanLoop session timeline and semantic cards, extracted without host globals. */
+.timeline-panel{margin-top:22px}
+.timeline-filter-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:10px 20px 0}
+.timeline-filter-chip{border:1px solid #dfe6e2;background:#f7faf8;color:#5a6c63;border-radius:999px;padding:3px 10px;font-size:11px;line-height:1.5;cursor:pointer;transition:background .15s,border-color .15s,color .15s}
+.timeline-filter-chip:hover{border-color:#a5c3b0;background:#eef5f0}
+.timeline-filter-chip.active{border-color:#2c6e49;background:#2c6e49;color:#fff;font-weight:550}
+.timeline-filter-chip.is-card:not(.active){border-color:#bfd6c7;background:#edf6f0;color:#2c6e49}
+.timeline-filter-chip.is-failed:not(.active){border-color:#ecc6c0;background:#fdf3f1;color:#a5483a}
+.timeline{display:flex;align-items:stretch;gap:10px;overflow:auto;padding:14px 20px 17px}
+.turn-node{position:relative;display:inline-flex;flex-shrink:0}
+.turn-button{min-width:145px;border:1px solid #e5e9e7;background:#fafcfb;border-radius:7px;padding:11px 13px;color:#8a9594;text-align:left}
+.turn-button.has-retry{padding-right:34px}
+.turn-button.active{border-color:#a5c3b0;background:#f0f6f0}
+.turn-button strong{display:block;font-size:11px;font-weight:550;color:#536c60}
+.turn-button small{font-size:9px;margin-top:4px;display:block}
+.runtime-logs{border-top:1px solid var(--line);padding:12px 20px}
+.runtime-logs summary{font-size:10px;color:#8b989e;cursor:pointer}
+.runtime-logs pre{font:10px/1.7 var(--mono);color:#79868e;white-space:pre-wrap;max-height:260px;overflow:auto;overflow-wrap:anywhere}
+.runtime-logs p{font-size:11px;color:#8b989e}
+

@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>HumanLoop · 静态蒸馏对照台</title><link rel="stylesheet" href="review.css"></head>
+<body><header><div><small>HUMANLOOP BRIDGE / STATIC FACTS</small><h1>原始事件 → 保真事实 → 翻译输入</h1></div><strong id="position">连接中</strong></header>
+<nav><button id="play">播放</button><button id="pause">暂停</button><button id="next">下一事件</button><button id="step">下一步骤</button><label>倍速 <select id="speed"><option>1</option><option>10</option><option>60</option></select></label><select id="mode"><option value="original">原始间隔</option><option value="compressed">压缩等待</option></select><label>seq <input id="seekSeq" type="number" value="-1"></label><button id="seek">重建到此处</button></nav>
+<div class="track"><input id="scrub" type="range" min="-1" max="0" value="-1"><span id="counts"></span></div>
+<p class="notice" id="notice">只读本地原文；没有调用翻译模型。跳转会显式重建静态前缀，不会重执行工具。</p><p id="error" hidden></p>
+<main><section><h2>01 / 完整原始事件</h2><p class="hint">列表只是导航窗口，点击查看完整原文。</p><div class="list" id="events"></div><pre id="raw">尚未派发事件。</pre></section>
+<section><h2>02 / 确定性事实块</h2><p class="hint">不是意图树。诊断、状态变化与 Diff 有原文锚点。</p><div class="list" id="blocks"></div><pre id="fact">尚无事实块。</pre></section>
+<section><h2>03 / 九组翻译输入预检</h2><div class="packet-tools"><label>增量 after seq <input id="after" type="number" placeholder="默认最近 40 事件"></label><button id="packetRefresh">刷新输入</button><button id="download">下载 JSON</button></div><p id="budget" class="hint">模型未调用；语义树尚未绑定。</p><pre id="packet"></pre></section></main>
+<script src="review.js"></script></body></html>

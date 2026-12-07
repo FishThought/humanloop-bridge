@@ -1,0 +1,1050 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>水月 · 解冻（转场实验）</title>
+<style>
+/* ════════════════════════════════════════════════════════════════
+   水月 · 解冻 —— 主页 → 意图树 的转场实验台
+   ────────────────────────────────────────────────────────────────
+   A（下潜）+ D（花瓣归枝）+ E（蜻蜓引路）融成一条因果链：
+     冰封的蜻蜓 → 你把它焐热 → 它化了 → 它带着你入水
+     → 冰从它入水的那一点开始化成水（冬蓝 → 春绿）
+     → 水下抬头看见 Snell's window → 它落在 ROOT 上
+     → 树从落点长出，花瓣归位成叶
+   零依赖单文件。?t=毫秒 可定格任意时刻，?still=1 关入场。
+   ════════════════════════════════════════════════════════════════ */
+:root{
+  /* 冬：取自 home.html */
+  --ice-sky-1:#aac6db; --ice-sky-2:#c9dbe8; --ice-sky-3:#e3eef4;
+  --ice-white:#fbfdfe;
+  /* 春：取自 index.html 的令牌 */
+  --pond-1:rgb(186,212,201); --pond-2:rgb(144,180,167); --pond-3:rgb(120,155,144);
+  --spring-sky-1:rgb(223,238,242); --spring-sky-2:rgb(240,246,244);
+  --branch:rgb(95,120,112); --ghost:rgb(150,175,168);
+  --leaf:rgb(186,209,156); --bloom:rgb(244,206,210);
+  --ink:#36414a; --muted:#6d7d80;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;overflow:hidden;background:#c8dae6;
+  font-family:system-ui,"Segoe UI","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+#stage{position:fixed;inset:0;overflow:hidden;cursor:default}
+
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+
+#below{transform-origin:50% 50.5%;will-change:transform}
+
+/* 意图树（目的地） */
+#act2{position:absolute;inset:0;opacity:0;pointer-events:none;will-change:opacity}
+#act2 .bg{position:absolute;inset:0;
+  background:linear-gradient(180deg,var(--spring-sky-1) 0%,var(--spring-sky-2) 30%,
+    rgb(206,226,219) 34%,var(--pond-1) 52%,var(--pond-2) 78%,var(--pond-3) 100%)}
+#tree{position:absolute;inset:0;width:100%;height:100%;display:block;overflow:visible}
+
+#hero{position:absolute;left:50%;top:22%;transform:translate(-50%,-50%);text-align:center;
+  opacity:0;pointer-events:none}
+#hero .h1{font-size:26px;letter-spacing:.42em;color:#2c4a45;text-indent:.42em;
+  font-family:"Songti SC","SimSun",Georgia,serif}
+#hero .h2{margin-top:11px;font-size:7.5px;letter-spacing:.44em;color:#7b9a92;text-indent:.44em}
+#hero .h3{margin-top:15px;font-size:9px;letter-spacing:.20em;color:#8aa39c;text-indent:.20em}
+
+/* 节点卡：瓷白玻璃 */
+.card{position:absolute;transform:translate(-50%,-50%);padding:6px 11px;border-radius:9px;
+  background:rgba(252,253,252,.86);border:1px solid rgba(120,145,140,.22);
+  box-shadow:0 6px 18px rgba(64,92,88,.10),inset 0 1px 0 rgba(255,255,255,.9);
+  backdrop-filter:blur(9px);white-space:nowrap;opacity:0;
+  transition:opacity .5s ease}
+.card .t{font-size:10.5px;letter-spacing:.05em;color:#3c4a4a;
+  font-family:"Songti SC","SimSun",Georgia,serif}
+.card .s{display:flex;align-items:center;gap:5px;margin-top:3px}
+.card .s i{width:4px;height:4px;border-radius:50%;background:rgb(120,170,140);flex:none}
+.card .s span{font-size:7.5px;letter-spacing:.14em;color:#7d8d8c}
+.card.att .t{color:#5b6a68}
+.card.att{background:rgba(250,252,251,.72)}
+.card.warn .s i{background:rgb(214,163,92)}
+.card.warn .s span{color:#a08050}
+
+/* 错位带：计划与实际错开多少 */
+#mis{position:absolute;opacity:0;transition:opacity .7s ease}
+#mis .band{position:absolute;border:1px dashed rgba(120,150,145,.55);
+  background:repeating-linear-gradient(135deg,rgba(150,180,172,.13) 0 6px,transparent 6px 12px);
+  border-radius:4px}
+#mis .lab{position:absolute;font-size:8px;letter-spacing:.16em;color:#84958f;white-space:nowrap}
+
+/* 通场闪：穿过水面的那一下 */
+#flash{position:absolute;inset:0;pointer-events:none;opacity:0;
+  background:radial-gradient(120% 90% at 50% 34%,rgba(255,255,255,.96),rgba(214,236,240,.72) 42%,rgba(186,212,201,0) 78%)}
+#uw{position:absolute;inset:0;pointer-events:none;opacity:0;
+  background:linear-gradient(180deg,rgba(150,195,205,.20),rgba(120,160,160,.34));
+  mix-blend-mode:multiply}
+
+/* 提示 */
+#hint{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  text-align:center;pointer-events:none;transition:opacity .6s ease}
+#hint .a{font-size:12px;letter-spacing:.30em;color:rgba(70,92,104,.82);
+  font-family:"Songti SC","SimSun",serif;text-shadow:0 1px 14px rgba(255,255,255,.95)}
+#hint .b{margin-top:9px;font-size:8px;letter-spacing:.30em;color:rgba(110,134,148,.66)}
+#hint .ring{display:none}
+
+/* 读数条 */
+#readout{position:absolute;left:6.5vw;bottom:7vh;opacity:0;transition:opacity .8s ease}
+#readout .r{display:flex;align-items:baseline;gap:9px;margin-bottom:7px}
+#readout .r b{font-size:22px;font-weight:400;color:#33474a;letter-spacing:.02em;
+  font-family:"Songti SC","SimSun",Georgia,serif}
+#readout .r span{font-size:8px;letter-spacing:.2em;color:#7d918e}
+#readout .bar{width:150px;height:1px;background:rgba(90,120,115,.18);position:relative}
+#readout .bar i{position:absolute;left:0;top:0;height:1px;background:rgba(90,140,125,.55);width:0;
+  transition:width 1s cubic-bezier(.2,.8,.3,1)}
+
+/* 控制 */
+#bar{position:absolute;right:6vw;bottom:5.5vh;display:flex;gap:10px;opacity:0;
+  transition:opacity .6s ease;pointer-events:auto}
+#bar button{font:inherit;font-size:9.5px;letter-spacing:.22em;color:#41605c;cursor:pointer;
+  padding:9px 17px;border-radius:999px;border:1px solid rgba(80,120,112,.28);
+  background:rgba(252,254,253,.62);backdrop-filter:blur(8px);
+  transition:background .35s,border-color .35s,transform .35s}
+#bar button:hover{background:rgba(255,255,255,.92);border-color:rgba(80,120,112,.5);
+  transform:translateY(-1px)}
+
+#mark{position:absolute;left:6.5vw;top:6vh;font-size:10px;letter-spacing:.34em;
+  color:rgba(90,112,124,.7);font-family:"Songti SC","SimSun",serif}
+</style>
+</head>
+<body>
+
+<div id="stage">
+  <canvas id="above"></canvas>
+  <canvas id="below"></canvas>
+  <div id="act2">
+    <div class="bg"></div>
+    <svg id="tree" xmlns="http://www.w3.org/2000/svg"></svg>
+    <div id="hero">
+      <div class="h1">水月 · 意图庭</div>
+      <div class="h2">MIRROR-WATER INTENT GARDEN</div>
+      <div class="h3">水面之上是它该走的，水面之下是它真走的</div>
+    </div>
+    <div id="cards"></div>
+    <div id="mis"></div>
+  </div>
+  <canvas id="fly"></canvas>
+  <div id="uw"></div>
+  <div id="flash"></div>
+  <div id="readout">
+    <div class="r"><b>3</b><span>PHASES · 阶段</span></div>
+    <div class="r"><b>10</b><span>ACTION GROUPS · 动作组</span></div>
+    <div class="bar"><i></i></div>
+  </div>
+  <div id="bar"><button id="up">上浮</button><button id="again">重演</button></div>
+  <div id="hint">
+    <div class="a">按住那只蜻蜓</div>
+    <div class="b">它冻在这里很久了 · PRESS &amp; HOLD</div>
+  </div>
+  <div id="mark">水月 · 解冻</div>
+</div>
+
+<script>
+'use strict';
+/* ════════════════════════════════════════════════════════════════
+   0 · 基础
+   ════════════════════════════════════════════════════════════════ */
+const $ = s => document.querySelector(s);
+const clamp = (v,a=0,b=1) => v<a?a:v>b?b:v;
+const lerp = (a,b,t) => a+(b-a)*t;
+const easeOut = t => 1-Math.pow(1-t,3);
+const easeInOut = t => t<.5 ? 4*t*t*t : 1-Math.pow(-2*t+2,3)/2;
+const NS = 'http://www.w3.org/2000/svg';
+const mk = (tag, at) => { const e=document.createElementNS(NS,tag); for(const k in at) e.setAttribute(k,at[k]); return e; };
+const mulberry32 = a => () => { a|=0; a=a+0x6D2B79F5|0; let t=Math.imul(a^a>>>15,1|a);
+  t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; };
+
+const STILL = location.search.includes('still');
+const T_PARAM = (() => { const m=/[?&]t=(-?[\d.]+)/.exec(location.search); return m?parseFloat(m[1]):null; })();
+
+const cAbove=$('#above'), cBelow=$('#below'), cFly=$('#fly');
+const xAbove=cAbove.getContext('2d'), xBelow=cBelow.getContext('2d'), xFly=cFly.getContext('2d');
+
+let W=0,H=0,DPR=1, ICE=0, WY=0, CX=0;
+const S = { warm:0, TL:0, mode:'idle', flood:0 };   // mode: idle|thaw|lift|dive|land|done|return|refreeze
+
+/* 蜻蜓的位置（冰面上，偏左，避开树） */
+let FLY = { x:0, y:0, s:1 };
+/* 入水点 */
+let ENTRY = { x:0, y:0 };
+
+/* ════════════════════════════════════════════════════════════════
+   1 · 冬：冰上世界（画进离屏 buffer，转场期间只做位图变换）
+   ════════════════════════════════════════════════════════════════ */
+let worldBuf=null, wctx=null;
+
+function newBuf(w,h){
+  const c=document.createElement('canvas');
+  c.width=Math.max(1,Math.round(w*DPR)); c.height=Math.max(1,Math.round(h*DPR));
+  const g=c.getContext('2d'); g.setTransform(DPR,0,0,DPR,0,0);
+  return { c, g };
+}
+
+function ridge(g, rnd, baseY, amp, n, fill, alpha){
+  g.beginPath();
+  let x0=0, y0=baseY;
+  const pts=[];
+  for(let i=0;i<=n;i++){
+    const x=(i/n)*W;
+    const env=Math.pow(Math.sin((i/n)*Math.PI),.75);
+    pts.push([x, baseY - amp*env*(0.45+0.75*rnd()) - amp*0.1*rnd()]);
+  }
+  g.moveTo(pts[0][0], pts[0][1]);
+  for(let i=1;i<pts.length;i++){
+    const [xa,ya]=pts[i-1], [xb,yb]=pts[i], mx=(xa+xb)/2;
+    g.quadraticCurveTo(mx, Math.min(ya,yb)-amp*0.13, xb, yb);
+  }
+  g.lineTo(W, ICE+4); g.lineTo(0, ICE+4); g.closePath();
+  g.globalAlpha=alpha; g.fillStyle=fill; g.fill(); g.globalAlpha=1;
+}
+
+function paintWorld(){
+  worldBuf = newBuf(W,H); wctx = worldBuf.g;
+  const g = wctx, rnd = mulberry32(20261205);
+
+  // 天
+  const sky = g.createLinearGradient(0,0,0,ICE);
+  sky.addColorStop(0,'#a8c5da'); sky.addColorStop(.34,'#c8dae7');
+  sky.addColorStop(.62,'#e2edf3'); sky.addColorStop(1,'#f4f9fb');
+  g.fillStyle=sky; g.fillRect(0,0,W,ICE+2);
+  // 顶部氤氲
+  const blo = g.createRadialGradient(W*.34,H*.05,0,W*.34,H*.05,W*.62);
+  blo.addColorStop(0,'rgba(255,255,255,.72)'); blo.addColorStop(1,'rgba(255,255,255,0)');
+  g.fillStyle=blo; g.fillRect(0,0,W,ICE);
+
+  // 三层雪山（用 filter 做 blur；不支持就退化成低透明度叠层）
+  const canBlur = typeof g.filter === 'string';
+  const layers=[
+    { base:ICE-H*0.185, amp:H*0.150, n:9,  fill:'#b3c5d4', blur:7, a:.92 },
+    { base:ICE-H*0.125, amp:H*0.100, n:11, fill:'#a1b4c6', blur:4, a:.80 },
+    { base:ICE-H*0.075, amp:H*0.045, n:13, fill:'#8da2b5', blur:2, a:.56 }
+  ];
+  for(const L of layers){
+    if(canBlur) g.filter=`blur(${L.blur}px)`;
+    ridge(g,rnd,L.base,L.amp,L.n,L.fill,L.a);
+    if(canBlur) g.filter='none';
+  }
+  // 近林线（整条合成一个 path 再一次填充：逐个 fill 会被 filter 逐个模糊，慢到爆）
+  if(canBlur) g.filter='blur(1.6px)';
+  {
+    const p=new Path2D();
+    for(let i=0;i<150;i++){
+      const x=rnd()*W, hgt=H*(0.007+rnd()*0.019), y=ICE-H*0.058-rnd()*H*0.010;
+      p.moveTo(x,y); p.lineTo(x-hgt*0.24,y); p.lineTo(x,y-hgt); p.lineTo(x+hgt*0.24,y); p.closePath();
+    }
+    g.globalAlpha=.42; g.fillStyle='#63727f'; g.fill(p); g.globalAlpha=1;
+  }
+  if(canBlur) g.filter='none';
+
+  // 雪原
+  const snowTop = ICE - H*0.072;
+  g.beginPath(); g.moveTo(0, snowTop+H*0.022);
+  g.quadraticCurveTo(W*.20, snowTop-H*.006, W*.46, snowTop+H*.006);
+  g.quadraticCurveTo(W*.74, snowTop+H*.020, W, snowTop-H*.004);
+  g.lineTo(W, ICE+4); g.lineTo(0, ICE+4); g.closePath();
+  g.fillStyle='#fcfdfe'; g.fill();
+  // 雪面起伏
+  if(canBlur) g.filter=`blur(${H*0.010}px)`;
+  g.globalAlpha=.45; g.fillStyle='#c4d4e2';
+  g.beginPath(); g.ellipse(W*.24, ICE-H*.010, W*.30, H*.016,0,0,6.2832); g.fill();
+  g.beginPath(); g.ellipse(W*.82, ICE-H*.006, W*.32, H*.014,0,0,6.2832); g.fill();
+  g.globalAlpha=1; if(canBlur) g.filter='none';
+
+  // 樱花树
+  drawCherry(g, W*0.705, ICE-H*0.004, H*0.132, mulberry32(1979));
+  // 人
+  drawFigure(g, W*0.575, ICE-H*0.002, clamp(H/1000*1.5,1.1,2.0));
+}
+
+/* 锥形枝干 + 花冠 */
+function drawCherry(g, bx, by, trunkLen, rnd){
+  const segs=[], blooms=[[],[],[]];
+  (function branch(x,y,ang,len,w,d){
+    const x2=x+Math.cos(ang)*len, y2=y+Math.sin(ang)*len, w2=w*0.68;
+    const nx=Math.cos(ang+Math.PI/2), ny=Math.sin(ang+Math.PI/2);
+    segs.push([x+nx*w/2,y+ny*w/2, x2+nx*w2/2,y2+ny*w2/2, x2-nx*w2/2,y2-ny*w2/2, x-nx*w/2,y-ny*w/2]);
+    if(d<=0){
+      const n=5+((rnd()*5)|0);
+      for(let i=0;i<n;i++){
+        const a=rnd()*6.2832, rr=rnd()*(H*0.011+len*0.6);
+        blooms[rnd()<.34?0:(rnd()<.6?1:2)].push([x2+Math.cos(a)*rr, y2+Math.sin(a)*rr*.85, H*(0.0032+rnd()*0.0052)]);
+      }
+      return;
+    }
+    const n = d>5 ? 2 : (rnd()<.42?3:2);
+    for(let i=0;i<n;i++){
+      const spread=(i-(n-1)/2)*(0.40+rnd()*0.26);
+      branch(x2,y2, ang+spread+(rnd()-.5)*0.20, len*(0.68+rnd()*0.14), w2, d-1);
+    }
+  })(bx,by,-Math.PI/2-0.02, trunkLen, Math.max(13,H*0.019), 9);
+
+  // 花冠光晕（同样：分层合成 path，一次填充一次模糊）
+  const canBlur = typeof g.filter === 'string';
+  const pathOf = arr => { const p=new Path2D(); for(const [x,y,r] of arr){ p.moveTo(x+r,y); p.arc(x,y,r,0,6.2832); } return p; };
+  if(canBlur) g.filter=`blur(${H*0.010}px)`;
+  g.fillStyle='rgba(242,218,224,.55)'; g.fill(pathOf(blooms[0]));
+  g.fillStyle='rgba(224,176,190,.30)'; g.fill(pathOf(blooms[1]));
+  if(canBlur) g.filter='none';
+  // 枝干
+  {
+    const p=new Path2D();
+    for(const s of segs){ p.moveTo(s[0],s[1]); p.lineTo(s[2],s[3]); p.lineTo(s[4],s[5]); p.lineTo(s[6],s[7]); p.closePath(); }
+    g.globalAlpha=.94; g.fillStyle='#363f4a'; g.fill(p); g.globalAlpha=1;
+  }
+  // 花团
+  const cols=['rgba(242,218,224,.88)','rgba(224,176,190,.74)','rgba(196,140,158,.66)'];
+  for(let i=0;i<3;i++){ g.fillStyle=cols[i]; g.fill(pathOf(blooms[i])); }
+  // 树根雪堆
+  g.fillStyle='#fcfdfe';
+  g.beginPath(); g.ellipse(bx,by,W*0.033,H*0.008,0,0,6.2832); g.fill();
+}
+
+function drawFigure(g,x,y,k){
+  g.save(); g.translate(x,y); g.scale(k,k); g.globalAlpha=.94;
+  const c='#333b45';
+  g.fillStyle='rgba(143,163,182,.35)'; g.beginPath(); g.ellipse(1,0,7.5,2,0,0,6.2832); g.fill();
+  g.fillStyle=c;
+  g.beginPath(); g.moveTo(-2.4,-1); g.lineTo(-2,-11); g.lineTo(-.4,-11); g.lineTo(-.6,-1); g.fill();
+  g.beginPath(); g.moveTo(.6,-1); g.lineTo(.9,-11); g.lineTo(2.4,-11); g.lineTo(2.2,-1); g.fill();
+  g.beginPath(); g.moveTo(-3.6,-10.4); g.quadraticCurveTo(-4.2,-20.5,-3,-22.4);
+  g.lineTo(3,-22.4); g.quadraticCurveTo(4.2,-20.5,3.6,-10.4); g.fill();
+  g.beginPath(); g.arc(0,-25.4,2.9,0,6.2832); g.fill();
+  g.restore();
+}
+
+/* ════════════════════════════════════════════════════════════════
+   2 · 冬：倒影 + 冰面（每帧重画，因为冰在化）
+   ════════════════════════════════════════════════════════════════ */
+function drawBelow(dive){
+  const g=xBelow;
+  g.setTransform(DPR,0,0,DPR,0,0);
+  g.clearRect(0,0,W,H);
+
+  // 深水底
+  const deep=g.createLinearGradient(0,ICE,0,H);
+  deep.addColorStop(0,'#a8c2c8'); deep.addColorStop(.5,'#8fa8a8'); deep.addColorStop(1,'#7c918f');
+  g.fillStyle=deep; g.fillRect(0,ICE,W,H-ICE);
+
+  // 倒影（掠射角压缩）
+  if(worldBuf && dive<1){
+    g.save();
+    g.globalAlpha = .68*(1-dive*0.85);
+    g.beginPath(); g.rect(0,ICE,W,H-ICE); g.clip();
+    g.translate(0,ICE); g.scale(1,-0.88); g.translate(0,-ICE);
+    g.drawImage(worldBuf.c, 0,0, W,H);
+    g.restore();
+    // 竖向渐隐（用深水色盖，而不是 destination-out——后者会把深水底也擦掉）
+    g.save();
+    const fade=g.createLinearGradient(0,ICE,0,ICE+(H-ICE)*0.98);
+    fade.addColorStop(0,'rgba(168,194,200,0)');
+    fade.addColorStop(.28,'rgba(160,184,188,.30)');
+    fade.addColorStop(.62,'rgba(148,172,174,.72)');
+    fade.addColorStop(1,'rgba(126,150,150,.98)');
+    g.fillStyle=fade; g.fillRect(0,ICE,W,H-ICE);
+    // 水下的光斑：让深处不是一块死平色
+    g.globalAlpha=.16;
+    for(let i=0;i<7;i++){
+      const y=ICE+(H-ICE)*(0.10+i*0.13);
+      const wl=W*(0.10+((i*37)%50)/100*0.16);
+      const wg=g.createLinearGradient(0,y,0,y+H*0.03);
+      wg.addColorStop(0,'rgba(255,255,255,.55)'); wg.addColorStop(1,'rgba(255,255,255,0)');
+      g.fillStyle=wg; g.fillRect(W*(i*0.13),y,wl,H*0.03);
+    }
+    g.globalAlpha=1;
+    g.restore();
+  }
+
+  // 冰面：亮线 + 霜 + 裂纹（随 dive 融化）
+  const iceA = clamp(1 - dive*1.25);
+  if(iceA>0.01){
+    g.save(); g.globalAlpha=iceA;
+    const bandH=H*0.055;
+    const ig=g.createLinearGradient(0,ICE,0,ICE+bandH);
+    ig.addColorStop(0,'rgba(255,255,255,.95)'); ig.addColorStop(.4,'rgba(240,248,252,.6)');
+    ig.addColorStop(1,'rgba(220,236,245,0)');
+    g.fillStyle=ig; g.fillRect(0,ICE,W,bandH);
+    g.fillStyle='rgba(255,255,255,.95)'; g.fillRect(0,ICE-1,W,1.6);
+    // 霜团
+    const rnd=mulberry32(77);
+    if(typeof g.filter==='string') g.filter=`blur(${H*0.008}px)`;
+    g.fillStyle='#fff';
+    for(let i=0;i<9;i++){
+      g.globalAlpha=iceA*(.3+rnd()*.45);
+      g.beginPath(); g.ellipse(rnd()*W, ICE+rnd()*bandH*.9, W*(.04+rnd()*.10), H*(.004+rnd()*.009),0,0,6.2832); g.fill();
+    }
+    if(typeof g.filter==='string') g.filter='none';
+    // 裂纹
+    g.globalAlpha=iceA*.5; g.strokeStyle='#fff'; g.lineWidth=1; g.lineCap='round';
+    for(let i=0;i<11;i++){
+      let x=rnd()*W, y=ICE+2+rnd()*bandH*.75;
+      g.beginPath(); g.moveTo(x,y);
+      const n=2+((rnd()*4)|0);
+      for(let j=0;j<n;j++){ x+=(rnd()-.5)*W*.05; y+=(rnd()-.4)*bandH*.5; g.lineTo(x,y); }
+      g.stroke();
+    }
+    g.restore();
+  }
+
+  // 化开的水：从入水点扩散的春绿（这是色温迁移的本体）
+  if(dive>0.01){
+    const rr = Math.pow(dive,0.62) * Math.hypot(W,H) * 0.95;
+    const wa = clamp(dive*1.7);
+    g.save();
+    g.globalAlpha=wa;
+    const wg=g.createRadialGradient(ENTRY.x,ENTRY.y,0,ENTRY.x,ENTRY.y,Math.max(1,rr));
+    wg.addColorStop(0,'rgba(196,220,208,.95)');
+    wg.addColorStop(.45,'rgba(176,204,192,.85)');
+    wg.addColorStop(.72,'rgba(150,182,170,.55)');
+    wg.addColorStop(1,'rgba(144,180,167,0)');
+    g.fillStyle=wg; g.fillRect(0,ICE,W,H-ICE);
+    g.restore();
+    // 水面张力边
+    if(dive<0.9){
+      g.save(); g.globalAlpha=clamp(1-dive*1.1)*.5;
+      g.strokeStyle='rgba(255,255,255,.85)'; g.lineWidth=1.2;
+      g.beginPath(); g.arc(ENTRY.x,ENTRY.y,rr*0.97,0,6.2832); g.stroke();
+      g.restore();
+    }
+  }
+}
+
+/* ════════════════════════════════════════════════════════════════
+   3 · 蜻蜓：冻住 → 焐热 → 起飞 → 引路 → 落在 ROOT
+   ════════════════════════════════════════════════════════════════ */
+function drawFly(now){
+  const g=xFly;
+  g.setTransform(DPR,0,0,DPR,0,0);
+  g.clearRect(0,0,W,H);
+
+  const warm=S.warm, TL=S.TL;
+  const flying = warm>=1;
+
+  // 位置：冰上 → 悬停 → 俯冲入水 → 跟着镜头到 ROOT
+  let px=FLY.x, py=FLY.y, rot=0;
+  if(S.mode==='idle'||S.mode==='thaw'||S.mode==='refreeze'){
+    py = FLY.y - easeOut(warm)*6;
+  } else if(TL<400){
+    const e=easeOut(clamp(TL/400));
+    px = FLY.x - e*8; py = FLY.y - 10 - e*46; rot=-e*6;
+  } else {
+    const d = clamp((TL-400)/1100);
+    const e = easeInOut(d);
+    const hx = FLY.x-8, hy = FLY.y-56;
+    // 一段弧线俯冲到入水点，再跟着到 ROOT
+    px = lerp(hx, ENTRY.x, e);
+    py = lerp(hy, ENTRY.y, e) + Math.sin(e*Math.PI)*H*0.05;
+    rot = -6 + e*26;
+    // 入水后跟着镜头往下（视觉上继续向深处）
+    if(d>0.42){
+      const q = clamp((d-0.42)/0.58);
+      py = lerp(ENTRY.y, WY + H*0.012, q*q);
+      px = lerp(ENTRY.x, CX, q*q);
+      rot = lerp(rot, 8, q);
+    }
+    // 落地后停在 ROOT 上
+    if(S.TL>=1500){
+      const s = clamp((S.TL-1500)/300);
+      px = lerp(CX, CX + W*0.045, s);
+      py = WY + H*0.012 - s*6;
+      rot = 8 - s*6;
+    }
+  }
+
+  const sc = clamp(H/1000*2.05, 1.55, 2.5);
+  g.save();
+  g.translate(px,py); g.rotate(rot*Math.PI/180); g.scale(sc,sc);
+
+  // 暖光（焐热时）
+  if(warm>0.02 && warm<1.02){
+    const gr=g.createRadialGradient(0,-2,0,0,-2,34);
+    gr.addColorStop(0,`rgba(255,214,168,${.42*warm})`);
+    gr.addColorStop(.5,`rgba(255,226,190,${.20*warm})`);
+    gr.addColorStop(1,'rgba(255,232,200,0)');
+    g.fillStyle=gr; g.beginPath(); g.arc(0,-2,34,0,6.2832); g.fill();
+  }
+
+  // 冰面上的落影
+  if(!flying || TL<400){
+    g.save(); g.globalAlpha=(1-warm*.5)*.32;
+    g.fillStyle='#7f97a8'; g.beginPath(); g.ellipse(2,15,14,3.6,0,0,6.2832); g.fill();
+    g.restore();
+  }
+
+  const alive = warm;                    // 0=冻住 1=活
+  // 冻住时是石板灰蓝：必须在冰白上读得出来，否则"冻在冰上"等于隐形
+  const bodyCol = mixHex('#4a5c6a','#38454f',alive);
+  const frostA  = (1-alive);
+
+  // 翅：冻住时收着，化开时张开；活起来之后振翅
+  const flap = flying ? Math.sin(now*0.048)*1 : 0;
+  const spread = 0.42 + alive*0.58;
+  const wingUp = (t)=> -6 - t*10*spread + flap*2.2;
+  const wingDn = (t)=> 4 + t*7*spread - flap*1.8;
+
+  const drawWing=(cx,cy,rx,ry,rotDeg,al,col)=>{
+    g.save(); g.translate(cx,cy); g.rotate(rotDeg*Math.PI/180);
+    g.globalAlpha=al; g.fillStyle=col;
+    g.strokeStyle=`rgba(139,163,180,${.55+alive*.3})`; g.lineWidth=.55;
+    g.beginPath(); g.ellipse(0,0,rx,ry,0,0,6.2832); g.fill(); g.stroke();
+    g.restore();
+  };
+  // 冰壳：垫在虫体底下的一层冷光，这样虫子的剪影仍然是暗的、读得出来
+  if(frostA>0.04){
+    g.save();
+    g.globalAlpha=frostA*.55;
+    const sh=g.createRadialGradient(0,-3,2,0,-3,15);
+    sh.addColorStop(0,'rgba(255,255,255,.95)');
+    sh.addColorStop(.55,'rgba(236,246,252,.75)');
+    sh.addColorStop(1,'rgba(236,246,252,0)');
+    g.fillStyle=sh; g.beginPath(); g.ellipse(0,-3,15,13,0,0,6.2832); g.fill();
+    g.restore();
+  }
+
+  // 后翅（暗一点的相位）
+  const alB = alive>0.55 ? .30+.22*(1-flap*0.5) : .34;
+  drawWing(1, wingDn(1.5), 13.5*spread, 2.0, -6+alive*4, alB, 'rgba(238,248,253,.9)');
+  drawWing(1, wingDn(0.4), 12*spread, 1.8, 18+alive*6, alB*.9, 'rgba(238,248,253,.85)');
+  // 前翅
+  const alA = alive>0.55 ? .52+.24*flap : .44;
+  drawWing(1, wingUp(1.6), 15*spread, 4.0, -16-alive*6, alA, 'rgba(233,244,250,.95)');
+  drawWing(1, wingUp(0.5), 13.5*spread, 3.5, 6+alive*8, alA*.92, 'rgba(233,244,250,.9)');
+
+  // 身体
+  g.globalAlpha=.96; g.fillStyle=bodyCol;
+  g.beginPath(); g.moveTo(0,10); g.quadraticCurveTo(1.7,2,1.2,-2);
+  g.lineTo(-1.2,-2); g.quadraticCurveTo(-1.7,2,0,10); g.closePath(); g.fill();
+  g.beginPath(); g.ellipse(0,-3.4,2.5,2.1,0,0,6.2832); g.fill();
+  g.beginPath(); g.arc(0,-7.2,2.3,0,6.2832); g.fill();
+  // 复眼
+  g.fillStyle=alive>.5?'#8ba3b4':'#c3d2dd';
+  g.beginPath(); g.arc(-1.5,-8,1.15,0,6.2832); g.fill();
+  g.beginPath(); g.arc(1.5,-8,1.15,0,6.2832); g.fill();
+  // 腹节
+  g.fillStyle='rgba(168,188,201,.7)';
+  for(let i=0;i<4;i++) g.fillRect(-1.1, 0+i*2.1, 2.2, .5);
+
+  // 霜：只留冰棱边 + 霜针 + 高光（大面积的白移到虫体底下做冷光了）
+  if(frostA>0.04){
+    // 冰棱边：贴着翅膀与身体的轮廓描白
+    g.globalAlpha=frostA*.92; g.strokeStyle='#ffffff'; g.lineWidth=1.25;
+    g.beginPath(); g.ellipse(1,-3,13.5*0.52,3.4,0,0,6.2832); g.stroke();
+    g.beginPath(); g.ellipse(1,-2,10.5*0.52,1.7,0,0,6.2832); g.stroke();
+    g.beginPath(); g.ellipse(0,3.4,2.6,9.2,0,0,6.2832); g.stroke();
+    // 霜针
+    g.lineWidth=.75;
+    for(let i=0;i<7;i++){
+      const a=i/7*6.2832+0.7, r=4.4+((i*11)%4);
+      g.beginPath();
+      g.moveTo(Math.cos(a)*r,-3+Math.sin(a)*r);
+      g.lineTo(Math.cos(a)*(r+2.3),-3+Math.sin(a)*(r+2.3));
+      g.stroke();
+    }
+    // 冰面高光
+    g.globalAlpha=frostA*.75; g.fillStyle='#fff';
+    g.beginPath(); g.arc(1.7,-6.6,1.3,0,6.2832); g.fill();
+    g.beginPath(); g.arc(-1.5,-5.4,1.05,0,6.2832); g.fill();
+  }
+  g.restore();
+
+  // 空闲：一圈很淡的呼吸光环，告诉你"可以来按住它"
+  if(S.mode==='idle' || S.mode==='refreeze'){
+    const t=now*0.0026;
+    g.save();
+    g.globalAlpha=.30*(0.45+0.55*(0.5+0.5*Math.sin(t)));
+    g.strokeStyle='#ffffff'; g.lineWidth=1.1;
+    const rr=22+Math.sin(t)*5;
+    g.beginPath(); g.ellipse(px,py-1,rr,rr*0.30,0,0,6.2832); g.stroke();
+    g.globalAlpha=.16*(0.4+0.6*(0.5+0.5*Math.sin(t+1.6)));
+    const r2=13+Math.sin(t+1.6)*3;
+    g.beginPath(); g.ellipse(px,py-1,r2,r2*0.30,0,0,6.2832); g.stroke();
+    g.restore();
+  }
+
+  // 融化时的水珠
+  if(warm>0.08 && warm<0.92){
+    for(let i=0;i<3;i++){
+      const t=(now*0.0006+i*0.33)%1;
+      const dx=px+(i-1)*7, dy=py+10+t*13;
+      g.globalAlpha=(1-t)*warm*.7;
+      g.fillStyle='rgba(226,242,250,.95)';
+      g.beginPath(); g.ellipse(dx,dy,1.5,2.1,0,0,6.2832); g.fill();
+    }
+  }
+
+  // 入水涟漪
+  const d2 = clamp((TL-400)/1100);
+  if(S.TL>=400 && d2>0.02 && d2<0.62){
+    const q=(d2-0.02)/0.6;
+    g.save(); g.globalAlpha=(1-q)*.75;
+    g.strokeStyle='rgba(255,255,255,.9)'; g.lineWidth=1.3;
+    for(let i=0;i<3;i++){
+      const r=(q*0.55+i*0.16)*W*0.30;
+      if(r>0){ g.beginPath(); g.ellipse(ENTRY.x,ENTRY.y,r,r*0.26,0,0,6.2832); g.stroke(); }
+    }
+    g.restore();
+  }
+
+  // 气泡
+  if(d2>0.30){
+    const n=Math.floor(clamp((d2-0.3)/0.7)*26);
+    g.save();
+    for(let i=0;i<n;i++){
+      const seed=Math.sin(i*12.9898)*43758.5453; const r1=seed-Math.floor(seed);
+      const seed2=Math.sin(i*78.233)*43758.5453; const r2=seed2-Math.floor(seed2);
+      const rise=((now*0.00012*(0.5+r1))+r2)%1;
+      const bx=ENTRY.x+(r1-.5)*W*0.30, by=ENTRY.y - rise*H*0.5;
+      g.globalAlpha=(1-rise)*.5;
+      g.strokeStyle='rgba(255,255,255,.85)'; g.lineWidth=.8;
+      g.beginPath(); g.arc(bx,by,1+r2*2.4,0,6.2832); g.stroke();
+    }
+    g.restore();
+  }
+}
+
+function mixHex(a,b,t){
+  const pa=parseInt(a.slice(1),16), pb=parseInt(b.slice(1),16);
+  const r=Math.round(lerp((pa>>16)&255,(pb>>16)&255,t));
+  const g=Math.round(lerp((pa>>8)&255,(pb>>8)&255,t));
+  const bl=Math.round(lerp(pa&255,pb&255,t));
+  return `rgb(${r},${g},${bl})`;
+}
+
+/* ════════════════════════════════════════════════════════════════
+   4 · 春：意图树（SVG 枝干 + 瓷白卡片 + 花瓣变叶）
+   ════════════════════════════════════════════════════════════════ */
+const NODES=[
+  { id:'ROOT', fx:0.500, fy:0.000, k:'root',  t:'受理解读',      s:'ROOT · 起点' },
+  { id:'P01',  fx:0.500, fy:0.088, k:'phase', t:'读取对话历史',  s:'PHASE 01 · 一致' },
+  { id:'A01',  fx:0.352, fy:0.150, k:'att',   t:'先查上下文',    s:'ATTEMPT · 选定' },
+  { id:'P02',  fx:0.500, fy:0.196, k:'phase', t:'定位修改点',    s:'PHASE 02 · 一致' },
+  { id:'A02',  fx:0.660, fy:0.258, k:'att',   t:'改调用方',      s:'ATTEMPT · 换路' },
+  { id:'C01',  fx:0.268, fy:0.262, k:'clus',  t:'读 4 个文件',   s:'CLUSTER · 4 组' },
+  { id:'C02',  fx:0.408, fy:0.300, k:'clus',  t:'跑一次测试',    s:'CLUSTER · 2 组' },
+  { id:'P03',  fx:0.500, fy:0.334, k:'phase', t:'写回并复验',    s:'PHASE 03 · 偏离' },
+  { id:'C03',  fx:0.636, fy:0.398, k:'clus',  t:'两次自述未验',  s:'CLUSTER · 3 组' },
+  { id:'C04',  fx:0.378, fy:0.418, k:'clus',  t:'回滚一次',      s:'CLUSTER · 1 组' }
+];
+let svgRoot=null, cardEls={}, leafEls=[], branchEls=[], leafAnchor={};
+
+function buildAct2(){
+  const svg=$('#tree'); svg.replaceChildren();
+  const rnd=mulberry32(4211);
+  // 重建时清干净，否则 resize 几次叶子会翻倍
+  branchEls=[]; leafEls=[]; leafAnchor={}; cardEls={};
+
+  const P = id => { const n=NODES.find(o=>o.id===id); return { x:n.fx*W, y:WY+n.fy*H }; };
+  const byId = {}; NODES.forEach(n=>byId[n.id]={x:n.fx*W, y:WY+n.fy*H});
+
+  // 父关系
+  const PARENT={ P01:'ROOT', A01:'P01', P02:'P01', A02:'P02', C01:'A01', C02:'A01',
+                 P03:'P02', C03:'A02', C04:'P03' };
+
+  // 枝干
+  const gBranch=mk('g',{}); svg.append(gBranch);
+  for(const id in PARENT){
+    const a=byId[PARENT[id]], b=byId[id];
+    const mx=(a.x+b.x)/2 + (b.x-a.x)*0.12;
+    const my=(a.y+b.y)/2;
+    const d=`M${a.x} ${a.y} Q${mx} ${my} ${b.x} ${b.y}`;
+    // 白色光晕垫
+    const halo=mk('path',{d, fill:'none', stroke:'rgba(255,255,255,.85)',
+      'stroke-width':7, 'stroke-linecap':'round', opacity:0});
+    gBranch.append(halo);
+    const br=mk('path',{d, fill:'none', stroke:'rgb(95,120,112)',
+      'stroke-width':2.1, 'stroke-linecap':'round', opacity:0});
+    gBranch.append(br);
+    branchEls.push({br,halo,len:0});
+  }
+  // 量长度
+  for(const o of branchEls){
+    const L=o.br.getTotalLength();
+    o.len=L;
+    o.br.style.strokeDasharray=L; o.br.style.strokeDashoffset=L;
+    o.halo.style.strokeDasharray=L; o.halo.style.strokeDashoffset=L;
+  }
+
+  // 叶（动作组）
+  const gLeaf=mk('g',{}); svg.append(gLeaf);
+  const leafParents=['C01','C02','C03','C04','A01','A02','P02','P03'];
+  leafParents.forEach((pid,i)=>{
+    const p=byId[pid];
+    const n = pid.startsWith('C') ? 3 : 1;
+    for(let j=0;j<n;j++){
+      const ang=-Math.PI*0.5 + (rnd()-.5)*1.9;
+      const len=8+rnd()*13;
+      const x=p.x+Math.cos(ang)*len, y=p.y+Math.sin(ang)*len*0.75;
+      const el=mk('ellipse',{cx:x, cy:y, rx:2.6+rnd()*1.6, ry:1.5+rnd()*0.9,
+        fill:'rgb(186,209,156)', opacity:0,
+        transform:`rotate(${(rnd()*120-60).toFixed(1)} ${x} ${y})`});
+      gLeaf.append(el);
+      leafEls.push(el); leafAnchor[pid]=leafAnchor[pid]||[];
+      leafAnchor[pid].push({x,y});
+    }
+  });
+
+  // 沉石（已排除的死路）
+  const gStone=mk('g',{});
+  {
+    const a=byId['A01'];
+    const x=a.x-W*0.055, y=a.y+H*0.085;
+    gStone.append(mk('path',{d:`M${a.x} ${a.y} Q${lerp(a.x,x,.5)} ${a.y+H*0.03} ${x} ${y}`,
+      fill:'none', stroke:'rgba(120,145,140,.45)','stroke-width':1,'stroke-dasharray':'2 4'}));
+    gStone.append(mk('ellipse',{cx:x, cy:y, rx:9, ry:5.5, fill:'rgba(96,116,114,.55)'}));
+    gStone.append(mk('ellipse',{cx:x-2, cy:y-1.5, rx:4, ry:2, fill:'rgba(140,160,158,.5)'}));
+    const t=mk('text',{x:x+13, y:y+3, fill:'rgba(120,140,138,.75)','font-size':8,
+      'letter-spacing':'1.4'});
+    t.textContent='已排除';
+    gStone.append(t);
+  }
+  svg.append(gStone);
+
+  // 卡片
+  const cards=$('#cards'); cards.replaceChildren();
+  cardEls={};
+  NODES.forEach(n=>{
+    const d=document.createElement('div');
+    d.className='card'+(n.k==='att'?' att':'')+(n.id==='P03'?' warn':'');
+    d.innerHTML=`<div class="t">${n.t}</div><div class="s"><i></i><span>${n.s}</span></div>`;
+    d.style.left=(n.fx*100)+'%';
+    d.style.top='calc('+(n.fy*100)+'% + '+WY+'px)';
+    d.style.top=(WY+n.fy*H)+'px';
+    cards.append(d);
+    cardEls[n.id]=d;
+  });
+
+  // 错位带：计划位置 与实际位置 之间的那条带
+  const mis=$('#mis'); mis.replaceChildren();
+  {
+    const a=byId['A02'], p=byId['P02'];
+    const w=Math.abs(a.x-p.x);
+    const band=document.createElement('div');
+    band.className='band';
+    band.style.left=p.x+'px'; band.style.top=(p.y+8)+'px';
+    band.style.width=w+'px'; band.style.height=Math.max(18,H*0.030)+'px';
+    mis.append(band);
+    const lab=document.createElement('div');
+    lab.className='lab';
+    lab.style.left=(p.x+6)+'px'; lab.style.top=(p.y+8+Math.max(18,H*0.030)+7)+'px';
+    lab.textContent='错位 · 实际比计划多走 2 步';
+    mis.append(lab);
+  }
+}
+
+/* 花瓣归枝（D）：每片花瓣飞到一个叶的落点，到了就变叶 */
+let petalJobs=[];
+function planPetals(){
+  petalJobs=[];
+  const all=[];
+  for(const pid in leafAnchor) for(const a of leafAnchor[pid]) all.push(a);
+  // all[i] 与 leafEls[i] 是同一顺序（都是按创建序压进去的），所以可以一一配对
+  all.forEach((a,i)=>{
+    const ang=-Math.PI*0.5+(i*2.39996);
+    const rad=W*(0.16+((i*37)%100)/100*0.30);
+    petalJobs.push({
+      sx: CX+Math.cos(ang)*rad, sy: WY+H*(0.02+((i*53)%100)/100*0.22),
+      tx:a.x, ty:a.y, delay:i*30, dur:520+((i*29)%160), done:false, leafIdx:i
+    });
+  });
+  petalJobs.sort((a,b)=>a.delay-b.delay);
+}
+
+/* ════════════════════════════════════════════════════════════════
+   5 · 主渲染：把一条时间轴摊成所有层的状态
+   ════════════════════════════════════════════════════════════════ */
+function render(now){
+  const TL=S.TL;
+  const lift = easeOut(clamp(TL/400));
+  const dive = easeInOut(clamp((TL-400)/1100));
+  const land = clamp((TL-1500)/900);
+
+  /* —— 上层（冰上世界）—— */
+  {
+    const g=xAbove; g.setTransform(DPR,0,0,DPR,0,0); g.clearRect(0,0,W,H);
+    if(worldBuf){
+      g.save();
+      const dy = -(ICE-WY)*dive;
+      g.translate(0, dy);
+      const op = 1-clamp(dive/0.58);
+      g.globalAlpha=op;
+      g.drawImage(worldBuf.c, 0,0, W,H);
+      // 解冻的色温：一层极淡的暖雾，把冬蓝往春绿推
+      if(S.warm>0.01){
+        g.globalAlpha=op*S.warm*0.30;
+        g.fillStyle='rgb(206,226,214)';
+        g.fillRect(0,0,W,H);
+      }
+      g.restore();
+    }
+    // 雪与樱（只在没入水时）
+    const pv = 1-clamp(dive/0.5);
+    if(pv>0.01){
+      g.save(); g.globalAlpha=pv;
+      drawWeather(g, now, dive);
+      g.restore();
+    }
+  }
+
+  /* —— 下层（倒影 + 冰面 + 化开的水）—— */
+  drawBelow(dive);
+  const belowTr = `translateY(${-(ICE-WY)*dive}px) perspective(1200px) rotateX(${(dive*66).toFixed(2)}deg)`
+                + ` scaleY(${(1/Math.max(0.36,Math.cos(dive*66*Math.PI/180))).toFixed(3)})`;
+  cBelow.style.transform = belowTr;
+  cBelow.style.transformOrigin = `50% ${ICE}px`;
+
+  /* —— 蜻蜓（先清画布再画），花瓣在它之后叠上去 —— */
+  drawFly(now);
+
+  /* —— 目的地 —— */
+  const act2Op = clamp((dive-0.58)/0.34);
+  $('#act2').style.opacity = act2Op;
+  if(act2Op>0.02) updateAct2(land, now);
+
+  /* —— 通场闪 + 水下 —— */
+  const fl = Math.max(0, 1-Math.abs(dive-0.62)/0.20);
+  $('#flash').style.opacity = (fl*0.92).toFixed(3);
+  const uw = clamp((dive-0.30)/0.5)*(1-clamp((dive-0.86)/0.14));
+  $('#uw').style.opacity = (uw*0.9).toFixed(3);
+
+  /* —— 蜻蜓 —— */
+  // （已在上面画完；花瓣在 updateAct2 里叠上去）
+
+  /* —— UI —— */
+  const hintOp = (S.mode==='idle') ? clamp(1-S.warm*1.6) : 0;
+  $('#hint').style.opacity = hintOp;
+  $('#readout').style.opacity = clamp((land-0.5)/0.5);
+  if(land>0.5){
+    $('#readout .bar i').style.width = (clamp((land-0.5)/0.5)*100)+'%';
+  }
+  $('#bar').style.opacity = clamp((land-0.7)/0.3);
+
+  /* —— 场景整体：轻微视差 —— */
+  $('#stage').style.transform = `translate(${(mx*-4).toFixed(2)}px, ${(my*-3).toFixed(2)}px)`;
+}
+
+function updateAct2(land, now){
+  // 枝干生长
+  branchEls.forEach((o,i)=>{
+    const t = clamp((land - i*0.045)/0.42);
+    if(t<=0) return;
+    o.br.style.opacity = 1;
+    o.halo.style.opacity = 1;
+    const off = o.len*(1-easeOut(t));
+    o.br.style.strokeDashoffset = off;
+    o.halo.style.strokeDashoffset = off;
+  });
+  // 卡片
+  NODES.forEach((n,i)=>{
+    const t = clamp((land-0.18-i*0.035)/0.28);
+    const el=cardEls[n.id];
+    if(el) el.style.opacity = t;
+  });
+  // 错位带
+  $('#mis').style.opacity = clamp((land-0.55)/0.3)*0.9;
+  // 标题
+  $('#hero').style.opacity = clamp((land-0.22)/0.4);
+
+  // 花瓣归枝
+  if(S.mode!=='return'){
+    const base=1580;
+    petalJobs.forEach((p,i)=>{
+      const lt = S.TL - base - p.delay;
+      if(lt<0) return;
+      const q = clamp(lt/p.dur);
+      if(q>=1){
+        if(!p.done){
+          p.done=true;
+          const el=leafEls[p.leafIdx];
+          if(el && +el.getAttribute('opacity')===0) el.setAttribute('opacity','1');
+        }
+        return;
+      }
+      const e=easeInOut(q);
+      const x=lerp(p.sx,p.tx,e), y=lerp(p.sy,p.ty,e)+Math.sin(e*Math.PI)*18;
+      const g=xFly;
+      g.save(); g.globalAlpha=(1-clamp((q-0.78)/0.22))*0.9;
+      g.translate(x,y); g.rotate(q*5.2);
+      g.fillStyle='rgb(240,213,219)';
+      g.beginPath(); g.ellipse(0,0,3.4,2.1,0,0,6.2832); g.fill();
+      g.restore();
+    });
+  }
+}
+
+/* 雪 + 樱（冰上） */
+const flakes=[], petals=[];
+function initWeather(){
+  flakes.length=0; petals.length=0;
+  const r=mulberry32(90210);
+  for(let i=0;i<150;i++) flakes.push({x:r()*W, y:r()*ICE,
+    r:.6+r()*1.4, v:16+r()*26, ph:r()*6.28, dr:9+r()*20});
+  for(let i=0;i<9;i++) petals.push({x:r()*W, y:r()*ICE,
+    r:2.2+r()*2.4, vx:-14+r()*28, vy:15+r()*20,
+    rot:r()*6.28, vr:(r()-.5)*2.4, ph:r()*6.28});
+}
+function drawWeather(g, now, dive){
+  const dt=1/60;
+  for(const f of flakes){
+    f.y += f.v*dt*(1-dive*1.4); f.ph += dt*0.8;
+    if(f.y>ICE){ f.y=-8; f.x=Math.random()*W; }
+    g.globalAlpha=.8;
+    g.fillStyle='#fff';
+    g.beginPath(); g.arc(f.x+Math.sin(f.ph)*f.dr, f.y, f.r,0,6.2832); g.fill();
+  }
+  for(const p of petals){
+    p.x+=(p.vx+Math.sin(p.ph)*12)*dt; p.y+=p.vy*dt; p.ph+=dt*1.5; p.rot+=p.vr*dt;
+    if(p.y>ICE){ p.y=-12; p.x=Math.random()*W; }
+    const fade = p.y>ICE-6 ? clamp((ICE-p.y)/6) : 1;
+    g.save(); g.globalAlpha=.85*fade;
+    g.translate(p.x,p.y); g.rotate(p.rot);
+    g.scale(1, Math.abs(Math.cos(p.ph))*.8+.25);
+    g.fillStyle='rgb(240,213,219)';
+    g.beginPath(); g.ellipse(0,0,p.r,p.r*.62,0,0,6.2832); g.fill();
+    g.restore();
+  }
+  g.globalAlpha=1;
+}
+
+/* ════════════════════════════════════════════════════════════════
+   6 · 交互：按住焐热
+   ════════════════════════════════════════════════════════════════ */
+const THAW_MS = 1150;
+let holding=false, holdT=0, lastT=performance.now();
+let mx=0, my=0, tmx=0, tmy=0;
+
+function nearFly(e){
+  const r=e.touches?e.touches[0]:e;
+  const rc=cAbove.getBoundingClientRect();
+  const x=r.clientX-rc.left, y=r.clientY-rc.top;
+  return Math.hypot(x-FLY.x, y-FLY.y) < 64;
+}
+function onDown(e){
+  if(S.mode!=='idle') return;
+  if(!nearFly(e)) return;
+  holding=true; holdT=0;
+  e.preventDefault();
+}
+function onUp(){ holding=false; }
+
+addEventListener('pointerdown', onDown, {passive:false});
+addEventListener('pointerup', onUp);
+addEventListener('pointercancel', onUp);
+addEventListener('mousemove', e=>{
+  tmx=(e.clientX/innerWidth-.5)*2; tmy=(e.clientY/innerHeight-.5)*2;
+  if(S.mode==='idle'){
+    const rc=cAbove.getBoundingClientRect();
+    const near=Math.hypot(e.clientX-rc.left-FLY.x, e.clientY-rc.top-FLY.y)<64;
+    $('#stage').style.cursor = near ? 'pointer' : 'default';
+  }
+});
+addEventListener('mouseleave', ()=>{ tmx=0; tmy=0; });
+
+$('#up').addEventListener('click', ()=>{
+  if(S.mode!=='done') return;
+  S.mode='return';
+});
+$('#again').addEventListener('click', ()=>{
+  S.mode='idle'; S.warm=0; S.TL=0; holding=false; holdT=0;
+  petalJobs.length=0; planPetals();
+  leafEls.forEach(el=>el.setAttribute('opacity','0'));
+  branchEls.forEach(o=>{ o.br.style.opacity=0; o.halo.style.opacity=0; });
+  NODES.forEach(n=>{ if(cardEls[n.id]) cardEls[n.id].style.opacity=0; });
+  $('#mis').style.opacity=0;
+  $('#hero').style.opacity=0;
+  $('#readout .bar i').style.width='0';
+});
+
+/* ════════════════════════════════════════════════════════════════
+   7 · 主循环
+   ════════════════════════════════════════════════════════════════ */
+const HALT = (() => { const m=/[?&]halt=([\d.]+)/.exec(location.search); return m?parseFloat(m[1]):null; })();
+const FORCE_DT = (() => { const m=/[?&]fd=([\d.]+)/.exec(location.search); return m?parseFloat(m[1]):null; })();
+
+function tick(){
+  const now=performance.now();
+  let dt=(now-lastT)/1000; lastT=now; dt=Math.min(dt,.05);
+  if(FORCE_DT!==null) dt=FORCE_DT/1000;
+  mx=lerp(mx,tmx,1-Math.exp(-3*dt)); my=lerp(my,tmy,1-Math.exp(-3*dt));
+
+  // 焐热
+  if(S.mode==='idle'){
+    if(holding){ holdT+=dt*1000; S.warm=clamp(holdT/THAW_MS); }
+    else { holdT=Math.max(0,holdT-dt*1000*1.6); S.warm=clamp(holdT/THAW_MS); }
+    if(S.warm>=1){ S.mode='lift'; S.TL=0; }
+  }
+  if(S.mode==='refreeze'){
+    S.warm=Math.max(0,S.warm-dt*2.2);
+    if(S.warm<=0) S.mode='idle';
+  }
+  if(S.mode==='lift'||S.mode==='dive'||S.mode==='land'||S.mode==='done'){
+    if(S.TL<400) S.mode='lift';
+    else if(S.TL<1500) S.mode='dive';
+    else if(S.TL<2400) S.mode='land';
+    else S.mode='done';
+    S.TL += dt*1000;
+  }
+  if(S.mode==='return'){
+    S.TL = Math.max(0, S.TL - dt*1000*1.6);
+    if(S.TL<=0){ S.mode='refreeze'; holdT=0; }
+  }
+
+  render(now);
+  if(HALT!==null && S.TL>=HALT) return;   // 自测用：跑到指定时刻就停，别让 rAF 永远转
+  requestAnimationFrame(tick);
+}
+
+/* ════════════════════════════════════════════════════════════════
+   8 · 启动
+   ════════════════════════════════════════════════════════════════ */
+function layout(){
+  W=innerWidth; H=innerHeight; DPR=Math.min(2,devicePixelRatio||1);
+  ICE=Math.round(H*0.505);
+  WY =Math.round(H*0.34);
+  CX =W*0.5;
+  FLY={ x:W*0.315, y:ICE+H*0.030, s:1 };
+  ENTRY={ x:W*0.315, y:ICE+H*0.030 };
+
+  // 提示贴着蜻蜓放——文字指着那个东西，而不是指着屏幕中央
+  const hEl=$('#hint');
+  hEl.style.left=FLY.x+'px';
+  hEl.style.top=(FLY.y+H*0.115)+'px';
+  hEl.style.transform='translate(-50%,0)';
+
+  for(const c of [cAbove,cBelow,cFly]){
+    c.width=Math.round(W*DPR); c.height=Math.round(H*DPR);
+  }
+  cBelow.style.transformOrigin=`50% ${ICE}px`;
+
+  paintWorld();
+  buildAct2();
+  planPetals();
+  initWeather();
+}
+layout();
+
+let rz=null;
+addEventListener('resize', ()=>{
+  clearTimeout(rz);
+  rz=setTimeout(()=>{ layout(); }, 180);
+});
+
+/* 定格模式：?still=1&t=毫秒 ；t=-1 看"还没焐热"的冻结态 */
+if(STILL){
+  S.warm = (T_PARAM!==null && T_PARAM<0) ? 0 : 1;
+  S.TL = (T_PARAM===null || T_PARAM<0) ? 0 : T_PARAM;
+  S.mode = S.warm===0 ? 'idle' : (S.TL<400?'lift':(S.TL<1500?'dive':(S.TL<2400?'land':'done')));
+  render(performance.now());
+} else {
+  if(location.search.includes('auto')){     // 自动按住：用来跑通真实 tick 路径做自测
+    setTimeout(()=>{ holding=true; }, 60);
+  }
+  const SEEK = (()=>{ const m=/[?&]seek=([\d.]+)/.exec(location.search); return m?parseFloat(m[1]):null; })();
+  if(SEEK!==null){ S.warm=1; S.TL=SEEK; S.mode='land'; holding=false; }
+  requestAnimationFrame(tick);
+}
+</script>
+</body>
+</html>

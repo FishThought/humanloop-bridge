@@ -266,6 +266,7 @@ class TestMcpAndHooks(unittest.TestCase):
                     "name": "hl_checkpoint",
                     "arguments": {
                         "title": "短超时测试",
+                        "external_session_id": "timeout-owner",
                         "problem": "p",
                         "plan": "q",
                         "workspace_dir": str(self.workspace),
@@ -305,8 +306,10 @@ class TestMcpAndHooks(unittest.TestCase):
         )
         self.assertEqual(json.loads(r2)["result"]["structuredContent"]["status"], "wait_limit_reached")
 
-        # Still paused -> PreToolUse still blocks!
-        blocked = self._run_hook("pre", {"cwd": str(self.workspace), "tool_name": "Edit"})
+        # Only the recorded owner is paused; unrelated free chat must not adopt it.
+        free = self._run_hook("pre", {"cwd": str(self.workspace), "tool_name": "Edit"})
+        self.assertEqual(free.returncode, 0)
+        blocked = self._run_hook("pre", {"session_id": "timeout-owner", "cwd": str(self.workspace), "tool_name": "Edit"})
         self.assertEqual(blocked.returncode, 2)
 
     def test_auto_step_ignores_readonly_and_counts_actions(self) -> None:

@@ -5,3 +5,9 @@ __pycache__/
 .humanloop/
 .DS_Store
 node_modules/
+
+# 运行产物、工作草稿与过程截图，不纳入版本库
+work/
+out/
+outputs/
+mirror/frames/

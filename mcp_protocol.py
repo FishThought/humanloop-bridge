@@ -47,7 +47,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "title": {"type": "string", "description": "本阶段检查点标题。"},
+                "title": {"type": "string", "description": "本阶段检查点简短标题（6-16字，言简意赅，勿写长段落或清单）。"},
                 "problem": {"type": "string", "description": "当前面临的问题、假设或子目标。"},
                 "plan": {"type": "string", "description": "下一阶段计划执行的关键动作。"},
                 "claimed_outcome": {
@@ -93,7 +93,7 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                 "checkpoint_id": {"type": "string", "description": "等待审批的卡片 ID，如 C01。"},
                 "session_id": {"type": "string", "description": "可选，会话 ID。"},
                 "workspace_dir": {"type": "string", "description": "可选，工作目录。"},
-                "wait_seconds": {"type": "number", "description": "单次等待上限秒数（默认 1800）。", "default": 1800},
+                "wait_seconds": {"type": "number", "description": "单次等待上限秒数（默认 45，最大 45，避免触发宿主 60 秒超时；超时后自动挂起并在审批后自动唤醒）。", "default": 45},
             },
             "required": ["checkpoint_id"],
             "additionalProperties": False,
@@ -114,6 +114,22 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
 ]
 
 
+TOOL_DEFINITIONS.extend([
+    {"name":"hl_architecture","description":"可选：为当前主计划附三行架构自述（状态位置、复用模块、并发/失败处理），不适用须说明理由。不审批计划，不改变合同或执行工具；从hl_progress读取plan_revision与已有附件版本。",
+     "inputSchema":{"type":"object","properties":{"session_id":{"type":"string"},"plan_revision":{"type":"integer"},"expected_attachment_revision":{"type":"integer"},"request_id":{"type":"string"},"lines":{"type":"object","properties":{k:{"type":"object","properties":{"applicability":{"type":"string","enum":["applicable","not_applicable"]},"text":{"type":"string","minLength":1,"maxLength":1200}},"required":["applicability","text"],"additionalProperties":False} for k in ("state","reuse","failure")},"required":["state","reuse","failure"],"additionalProperties":False}},"required":["session_id","plan_revision","expected_attachment_revision","request_id","lines"],"additionalProperties":False}},
+    {"name":"hl_plan", "description":"提交1至max_steps个主计划步骤。必须先规划并经人工审批，才能执行命令或写文件。steps[].title必须言简意赅（6-16字短语）。next_window仅在本窗口全部完成后使用。提交后若waiting_human，调用hl_wait_decision等待审批。",
+     "inputSchema":{"type":"object","properties":{"session_id":{"type":"string"},"workspace_dir":{"type":"string"},"external_session_id":{"type":"string"},"base_revision":{"type":"integer"},"next_window":{"type":"boolean"},"reason":{"type":"string"},"steps":{"type":"array","minItems":1,"items":{"type":"object","properties":{"step_id":{"type":"string"},"title":{"type":"string","description":"步骤简短标题（6-16字，言简意赅，动词开头，勿写长句或清单；验收细节放done_when）"},"done_when":{"type":"string","description":"清晰的验收标准"}},"required":["step_id","title","done_when"],"additionalProperties":False}}},"required":["base_revision","steps"],"additionalProperties":False}},
+    {"name":"hl_progress", "description":"读取当前主计划、门禁、指导；可轻量声明同时推进哪些active_step_ids，不暂停、不解除审批。一次性指导按ID确认后不再当作待执行指导。",
+     "inputSchema":{"type":"object","properties":{"session_id":{"type":"string"},"plan_revision":{"type":"integer"},"active_step_ids":{"type":"array","items":{"type":"string"}},"ack_ids":{"type":"array","items":{"type":"string"}}},"additionalProperties":False}}
+])
+for definition in TOOL_DEFINITIONS:
+    if definition["name"] == "hl_checkpoint":
+        definition["inputSchema"]["properties"].update({
+            "plan_revision":{"type":"integer"},
+            "active_step_ids":{"type":"array","items":{"type":"string"}},
+            "updates":{"type":"array","items":{"type":"object","properties":{"step_id":{"type":"string"},"status":{"type":"string","enum":["pending","in_progress","completed","blocked","abandoned"]},"title":{"type":"string","description":"本步打卡简短标题（6-16字，言简意赅）"},"summary":{"type":"string","description":"本步进展简述（1-2句，详细说明放正文）"},"outputs":{"type":"array","items":{"type":"string"}},"blocker":{"type":"string"}},"required":["step_id","status","summary"],"additionalProperties":False}}
+        })
+
 def _jsonrpc_result(req_id: Any, result: Any) -> dict[str, Any]:
     return {"jsonrpc": "2.0", "id": req_id, "result": result}
 
@@ -131,6 +147,12 @@ def _tool_text_result(payload: dict[str, Any], *, is_error: bool = False) -> dic
         "structuredContent": payload,
         "isError": is_error,
     }
+
+
+for _tool in TOOL_DEFINITIONS:
+    _props = _tool['inputSchema']['properties']
+    _props['run_id'] = {'type':'string','description':'受控Task的当前Run，hl_progress返回。'}
+    _props['epoch'] = {'type':'integer','description':'当前宿主观测epoch，hl_progress返回。'}
 
 
 class McpHandler:
@@ -248,6 +270,35 @@ class McpHandler:
         headers = {"Mcp-Session-Id": mcp_session_id} if mcp_session_id else {}
 
         try:
+            if sid_hint and self.store.tasks.row('tasks',sid_hint):
+                mutating = name in ('hl_plan','hl_checkpoint','hl_architecture') or (name=='hl_progress' and (args.get('active_step_ids') is not None or args.get('ack_ids')))
+                if mutating:
+                    self.store.tasks.assert_control(sid_hint,args.get('run_id'),args.get('epoch'),require_fence=True)
+            if name=='hl_architecture':
+                allowed={'session_id','run_id','epoch','plan_revision','expected_attachment_revision','request_id','lines'}
+                if set(args)-allowed or not sid_hint or not self.store.tasks.is_task(sid_hint):raise ValueError('architecture_requires_active_task_and_known_fields')
+                rt=self.store.tasks
+                with rt.tx():
+                    rt.assert_control(sid_hint,args.get('run_id'),args.get('epoch'),require_fence=True)
+                    c=rt.controls.state(sid_hint)
+                    body={k:args.get(k) for k in ('request_id','run_id','epoch','plan_revision','expected_attachment_revision','lines')}
+                    body['binding_revision']=c['binding_revision']
+                    payload=rt.reviews.save_architecture(sid_hint,body,origin='model_self_report_not_verified')
+                return 200,headers,_jsonrpc_result(req_id,_tool_text_result(payload)),False
+            if name in ("hl_plan", "hl_progress"):
+                meta = self.store.resolve_or_create_session(session_id=sid_hint, external_session_id=ext_sid_hint, workspace_dir=ws_hint, mcp_session_id=mcp_session_id)
+                sid = meta["session_id"]
+                if meta.get('task_id') and (name=='hl_plan' or args.get('active_step_ids') is not None or args.get('ack_ids')):
+                    self.store.tasks.assert_control(sid,args.get('run_id'),args.get('epoch'),require_fence=True)
+                if name == "hl_plan":
+                    payload = self.store.planning.plan(sid, args.get("steps"), args.get("base_revision"), args.get("next_window", False), args.get("reason", ""))
+                    if payload.get("waiting_human"):
+                        payload["status"] = "waiting_human"
+                        payload["instruction"] = "Call hl_wait_decision with this checkpoint_id. No execution before approval."
+                else:
+                    payload = self.store.planning.progress(sid, args.get("plan_revision"), args.get("active_step_ids"), args.get("ack_ids"))
+                    payload['control_context'] = self.store.planning.context(sid)
+                return 200, headers, _jsonrpc_result(req_id, _tool_text_result(payload)), False
             if name == "hl_attach":
                 if not ws_hint:
                     return 200, headers, _jsonrpc_result(req_id, _tool_text_result({"error": "workspace_dir is required"}, is_error=True)), False
@@ -267,10 +318,12 @@ class McpHandler:
                     "parent_session_id": meta.get("parent_session_id"),
                     "parent_checkpoint_id": meta.get("parent_checkpoint_id"),
                     "branch_guidance": meta.get("branch_guidance", ""),
+                    "workflow": meta.get("workflow"),
                 }
                 return 200, headers, _jsonrpc_result(req_id, _tool_text_result(payload)), False
 
             if name == "hl_branch_context":
+                from continuation_build import read_branch_handoff
                 meta = self.store.resolve_or_create_session(
                     session_id=sid_hint,
                     workspace_dir=ws_hint,
@@ -302,6 +355,7 @@ class McpHandler:
                     "branch_guidance": meta.get("branch_guidance", ""),
                     "parent_card": parent_card,
                     "lineage": self.store.family_lineage(meta["session_id"]),
+                    "handoff": read_branch_handoff(self.store, meta['session_id']),
                 }
                 return 200, headers, _jsonrpc_result(req_id, _tool_text_result(payload)), False
 
@@ -319,23 +373,35 @@ class McpHandler:
                 open_questions = args.get("open_questions") if isinstance(args.get("open_questions"), list) else []
                 evidence_summary = str(args.get("evidence_summary") or "")
                 blocking = bool(args.get("blocking", True))
-                wait_seconds = float(args.get("wait_seconds", 1800))
+                wait_seconds = min(float(args.get("wait_seconds", 45.0)), 45.0)
 
-                card, waiter = self.store.submit_checkpoint(
-                    title=title,
-                    problem=problem,
-                    plan=plan,
-                    claimed_outcome=claimed_outcome,
-                    verified_facts=[str(x) for x in verified_facts],
-                    open_questions=[str(x) for x in open_questions],
-                    evidence_summary=evidence_summary,
-                    workspace_dir=ws_hint,
-                    blocking=blocking,
-                    session_id=sid_hint,
-                    external_session_id=ext_sid_hint,
-                    mcp_session_id=mcp_session_id,
-                    evidence_builder=compute_evidence,
-                )
+                resolved = self.store.resolve_or_create_session(session_id=sid_hint, external_session_id=ext_sid_hint, workspace_dir=ws_hint, mcp_session_id=mcp_session_id)
+                if resolved.get('task_id'):
+                    self.store.tasks.assert_control(resolved['session_id'],args.get('run_id'),args.get('epoch'),require_fence=True)
+                if resolved.get("workflow"):
+                    sid = resolved["session_id"]
+                    cid = self.store.planning.checkpoint(sid, args.get("plan_revision"), args.get("updates"), args.get("active_step_ids"),
+                        title=title, problem=problem, plan=plan, claimed_outcome=claimed_outcome,
+                        verified_facts=verified_facts, open_questions=open_questions, evidence_summary=evidence_summary,
+                        evidence_builder=compute_evidence)
+                    card = self.store.get_card(sid, cid)
+                    waiter = self.store._waiters.get((sid, cid))
+                else:
+                    card, waiter = self.store.submit_checkpoint(
+                        title=title,
+                        problem=problem,
+                        plan=plan,
+                        claimed_outcome=claimed_outcome,
+                        verified_facts=[str(x) for x in verified_facts],
+                        open_questions=[str(x) for x in open_questions],
+                        evidence_summary=evidence_summary,
+                        workspace_dir=ws_hint,
+                        blocking=blocking,
+                        session_id=sid_hint,
+                        external_session_id=ext_sid_hint,
+                        mcp_session_id=mcp_session_id,
+                        evidence_builder=compute_evidence,
+                    )
                 sid = card["session_id"]
                 cid = card["card_id"]
 
@@ -379,7 +445,7 @@ class McpHandler:
                     workspace_dir=ws_hint,
                     mcp_session_id=mcp_session_id,
                 )
-                wait_seconds = float(args.get("wait_seconds", 1800))
+                wait_seconds = min(float(args.get("wait_seconds", 45.0)), 45.0)
                 return self._wait_and_respond(
                     req_id=req_id,
                     sid=meta["session_id"],
@@ -443,7 +509,9 @@ class McpHandler:
                 on_tick=on_tick,
                 count_empty_wait=count_empty_wait,
             )
-            payload = {**extra_payload, **decision}
+            payload = {**extra_payload, **decision, "workflow": self.store.planning.context(sid)}
+            if payload["workflow"]:
+                payload["guidance"] = ""
             write_sse_json(_jsonrpc_result(req_id, _tool_text_result(payload)))
             return 200, headers, None, True
 
@@ -455,7 +523,9 @@ class McpHandler:
             on_tick=None,
             count_empty_wait=count_empty_wait,
         )
-        payload = {**extra_payload, **decision}
+        payload = {**extra_payload, **decision, "workflow": self.store.planning.context(sid)}
+        if payload["workflow"]:
+            payload["guidance"] = ""
         return 200, headers, _jsonrpc_result(req_id, _tool_text_result(payload)), False
 
 
@@ -514,7 +584,7 @@ def _run_stdio_bridge(server_url: str, token: Optional[str], session_id: Optiona
 def main() -> int:
     parser = argparse.ArgumentParser(description="HumanLoop Bridge MCP stdio proxy")
     parser.add_argument("--stdio", action="store_true", help="Run as stdio MCP bridge forwarding to HTTP server")
-    parser.add_argument("--server", default=os.environ.get("HLB_SERVER_URL", "http://127.0.0.1:8766"))
+    parser.add_argument("--server", default=os.environ.get("HLB_SERVER_URL", "http://127.0.0.1:8777"))
     parser.add_argument("--token", default=os.environ.get("HLB_TOKEN"))
     parser.add_argument("--token-file", default=os.environ.get("HLB_TOKEN_FILE"))
     parser.add_argument("--session", default=os.environ.get("HLB_SESSION_ID"))

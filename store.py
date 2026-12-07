@@ -13,6 +13,8 @@ import threading
 import time
 from typing import Any, Callable, Optional
 import uuid
+import stat
+from checkpoint_freeze import serialized_checkpoint, outstanding_writers, freeze_context, digest, read_frozen_context
 
 SCHEMA_VERSION = "humanloop-bridge-1"
 DEFAULT_SKIP_DIRS = frozenset({
@@ -37,6 +39,10 @@ DEFAULT_SKIP_DIRS = frozenset({
 DEFAULT_MAX_FILE_BYTES = 2 * 1024 * 1024
 
 HUMANLOOP_TOOL_SUFFIXES = frozenset({
+    "hl_architecture",
+    "hl_plan",
+    "hl_progress",
+    "hl_guidance_ack",
     "hl_attach",
     "hl_checkpoint",
     "hl_wait_decision",
@@ -273,11 +279,16 @@ class BridgeStore:
         self.extra_humanloop_prefixes = tuple(extra_humanloop_prefixes)
         self.max_file_bytes = max_file_bytes
         self.lock = threading.RLock()
+        from planning import Planning
+        self.planning = Planning(self)
         self._waiters: dict[tuple[str, str], threading.Event] = {}
+        self._active_waiters: dict[tuple[str, str], int] = {}
         self._mcp_session_bindings: dict[str, str] = {}
 
         for directory in (self.data_dir, self.sessions_dir, self.blobs_dir, self.branches_dir):
             directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        from task_runtime import TaskRuntime
+        self.tasks = TaskRuntime(self)
 
     # ---------- Auth Token ----------
 
@@ -310,10 +321,34 @@ class BridgeStore:
     def read_blob(self, sha256_hex: str) -> bytes:
         return self._blob_path(sha256_hex).read_bytes()
 
-    def capture_workspace_snapshot(self, workspace_dir: Optional[str | Path]) -> dict[str, Any]:
+    def capture_workspace_snapshot(self, workspace_dir: Optional[str | Path], relative_paths=None, persist_blobs=True) -> dict[str, Any]:
+        """Two full content passes detect changes in the declared snapshot scope.
+
+        This is not a filesystem transaction or proof of external writer quiescence.
+        """
+        first = self._capture_workspace_pass(workspace_dir, relative_paths, persist_blobs) if relative_paths is not None else self._capture_workspace_pass(workspace_dir)
+        second = self._capture_workspace_pass(workspace_dir, relative_paths, persist_blobs) if relative_paths is not None else self._capture_workspace_pass(workspace_dir)
+        matched = (first.get('files') == second.get('files') and
+                   first.get('skipped') == second.get('skipped'))
+        excluded_reasons = {'excluded_dir', 'symlink', 'symlink_dir', 'outside_workspace', 'reparse_file'}
+        unexpected = [x for x in first.get('skipped', []) if x['reason'] not in excluded_reasons]
+        issues = list(unexpected)
+        if not matched:
+            issues.append(dict(path='', reason='workspace_changed_during_capture'))
+        first['schema'] = 'snapshot-manifest-2'
+        first['quality'] = dict(capture_available=first['available'],
+            declared_scope_complete=first['available'] and not unexpected,
+            capture_consistency='matched_two_passes' if matched and first['available'] else 'changed_or_unavailable',
+            restore_verified=False, external_writers_quiescent=False, issues=issues,
+            excluded=[x for x in first.get('skipped', []) if x['reason'] in excluded_reasons],
+            declared_scope='regular in-workspace files within max_file_bytes; configured directories and links excluded',
+            max_file_bytes=self.max_file_bytes)
+        return first
+
+    def _capture_workspace_pass(self, workspace_dir: Optional[str | Path], relative_paths=None, persist_blobs=True) -> dict[str, Any]:
         """Walk workspace safely (no symlinks, containment check) and store unique files in blob pool.
 
-        MUST be called outside self.lock.
+        Callers coordinating a checkpoint hold the admission lock across passes.
         """
         if not workspace_dir:
             return {
@@ -343,7 +378,36 @@ class BridgeStore:
         files: dict[str, dict[str, Any]] = {}
         skipped: list[dict[str, Any]] = []
 
-        for current_root, dirnames, filenames in os.walk(root_str, topdown=True, followlinks=False):
+        if relative_paths is not None:
+            from contracts import safe_path
+            if not isinstance(relative_paths,list) or len(relative_paths)>32:
+                raise ValueError('verification_scope_limit')
+            total=0
+            for relative in relative_paths:
+                actual=safe_path(root_str,relative)
+                try:
+                    st=os.lstat(actual)
+                    if not stat.S_ISREG(st.st_mode) or st.st_size>self.max_file_bytes or total+st.st_size>16*1024*1024:
+                        raise ValueError('verification_scope_size_or_type')
+                    flags=os.O_RDONLY|getattr(os,'O_BINARY',0)|getattr(os,'O_NOFOLLOW',0)
+                    with os.fdopen(os.open(actual,flags),'rb') as stream:
+                        opened=os.fstat(stream.fileno())
+                        data=stream.read(min(self.max_file_bytes,16*1024*1024-total)+1)
+                    after=os.lstat(actual)
+                    if ((st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns)!=(after.st_dev,after.st_ino,after.st_size,after.st_mtime_ns)
+                        or (st.st_dev,st.st_ino)!=(opened.st_dev,opened.st_ino) or len(data)!=st.st_size):
+                        raise ValueError('verification_file_changed_during_read')
+                    total+=len(data)
+                    files[relative]={'sha256':self.put_blob(data) if persist_blobs else hashlib.sha256(data).hexdigest(),'size':len(data),'mode':st.st_mode&0o777}
+                except (OSError,ValueError):
+                    skipped.append({'path':relative,'reason':'verification_scope_unavailable'})
+            return dict(available=True,files=files,skipped=skipped,workspace_dir=root_str,captured_at=utc_now())
+
+        def walk_error(exc):
+            skipped.append({'path': os.path.relpath(exc.filename or root_str, root_str),
+                            'reason': 'walk_error:%s' % exc.errno})
+
+        for current_root, dirnames, filenames in os.walk(root_str, topdown=True, followlinks=False, onerror=walk_error):
             kept_dirs = []
             for dname in sorted(dirnames):
                 full_dir = os.path.join(current_root, dname)
@@ -351,7 +415,12 @@ class BridgeStore:
                 if dname in DEFAULT_SKIP_DIRS:
                     skipped.append({"path": rel_dir, "reason": "excluded_dir"})
                     continue
-                if os.path.islink(full_dir):
+                try:
+                    is_link = os.path.islink(full_dir) or (getattr(os.lstat(full_dir), 'st_file_attributes', 0) & 0x400)
+                except OSError as exc:
+                    skipped.append({'path': rel_dir, 'reason': 'stat_error:%s' % exc.errno})
+                    continue
+                if is_link:
                     skipped.append({"path": rel_dir, "reason": "symlink_dir"})
                     continue
                 real_dir = os.path.realpath(full_dir)
@@ -376,11 +445,29 @@ class BridgeStore:
                 except OSError as exc:
                     skipped.append({"path": rel_file, "reason": f"stat_error:{exc.errno}"})
                     continue
+                if getattr(st, 'st_file_attributes', 0) & 0x400:
+                    skipped.append({'path': rel_file, 'reason': 'reparse_file'})
+                    continue
+                if not stat.S_ISREG(st.st_mode):
+                    skipped.append({'path': rel_file, 'reason': 'not_regular_file'})
+                    continue
                 if st.st_size > self.max_file_bytes:
                     skipped.append({"path": rel_file, "reason": "too_large", "size": st.st_size})
                     continue
                 try:
-                    data = Path(full_file).read_bytes()
+                    flags = os.O_RDONLY | getattr(os, 'O_BINARY', 0) | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0)
+                    with os.fdopen(os.open(full_file, flags), 'rb') as fh:
+                        opened = os.fstat(fh.fileno())
+                        if (st.st_dev, st.st_ino) != (opened.st_dev, opened.st_ino) or not stat.S_ISREG(opened.st_mode):
+                            skipped.append({'path': rel_file, 'reason': 'file_replaced_during_read'})
+                            continue
+                        data = fh.read(self.max_file_bytes + 1)
+                    after = os.lstat(full_file)
+                    if ((st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns) !=
+                            (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns)
+                            or len(data) != st.st_size):
+                        skipped.append({'path': rel_file, 'reason': 'file_changed_during_read'})
+                        continue
                 except OSError as exc:
                     skipped.append({"path": rel_file, "reason": f"read_error:{exc.errno}"})
                     continue
@@ -447,14 +534,27 @@ class BridgeStore:
 
     def _save_meta_locked(self, meta: dict[str, Any]) -> None:
         meta["updated_at"] = utc_now()
-        atomic_write_json(self._meta_path(meta["session_id"]), meta)
+        tasks = getattr(self, 'tasks', None)
+        if tasks and tasks.row('tasks', meta['session_id']):
+            with tasks.tx():
+                tasks.save_projection(meta)
+                projection = dict(meta)
+                for field in ('workflow', 'task', 'task_id', 'host_key', 'lifecycle'):
+                    projection.pop(field, None)
+                projection['external_session_id'] = None
+                atomic_write_json(self._meta_path(meta['session_id']), projection)
+        else:
+            atomic_write_json(self._meta_path(meta['session_id']), meta)
 
     def get_session(self, sid: str) -> dict[str, Any]:
         with self.lock:
             path = self._meta_path(sid)
             if not path.is_file():
                 raise KeyError(f"session not found: {sid}")
-            return json.loads(path.read_text(encoding="utf-8"))
+            meta = json.loads(path.read_text(encoding="utf-8"))
+            if meta.get('construction_pending') and hasattr(self, 'tasks'):
+                meta['construction_pending'] = not bool(self.tasks.row('tasks', sid))
+            return self.tasks.project(meta) if hasattr(self, 'tasks') else meta
 
     def list_sessions(self) -> list[dict[str, Any]]:
         with self.lock:
@@ -465,7 +565,8 @@ class BridgeStore:
                 meta_file = child / "meta.json"
                 if meta_file.is_file():
                     try:
-                        items.append(json.loads(meta_file.read_text(encoding="utf-8")))
+                        entry = self.get_session(child.name)
+                        if not entry.get('construction_pending'): items.append(entry)
                     except (ValueError, OSError):
                         continue
             items.sort(key=lambda s: s.get("updated_at", ""), reverse=True)
@@ -483,6 +584,7 @@ class BridgeStore:
         parent_checkpoint_id: Optional[str] = None,
         branch_guidance: str = "",
         session_id: Optional[str] = None,
+        _construction_request_id: Optional[str] = None,
     ) -> dict[str, Any]:
         if mode not in VALID_BREAKPOINT_MODES:
             raise ValueError(f"invalid breakpoint mode: {mode}")
@@ -506,6 +608,8 @@ class BridgeStore:
             "parent_session_id": parent_session_id,
             "parent_checkpoint_id": parent_checkpoint_id,
             "branch_guidance": branch_guidance,
+            "construction_pending": bool(_construction_request_id),
+            "continuation_request_id": _construction_request_id,
             "dsh_log_sync": {
                 "path": None,
                 "size": 0,
@@ -530,6 +634,8 @@ class BridgeStore:
             },
         }
         with self.lock:
+            if external_session_id and any(m.get("external_session_id") == external_session_id and m.get("workflow") and not self._is_task_session(m) for m in self.list_sessions()):
+                raise ValueError("external session already has a managed binding")
             sdir = self._session_dir(sid)
             sdir.mkdir(parents=True, exist_ok=True, mode=0o700)
             self._cards_dir(sid).mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -541,6 +647,15 @@ class BridgeStore:
         if mcp_session_id:
             with self.lock:
                 self._mcp_session_bindings[mcp_session_id] = sid
+
+    def _is_task_session(self, meta: dict[str, Any]) -> bool:
+        # JSON is a compatibility projection and deliberately omits task_id.
+        return bool(meta.get('task_id') or self.tasks.is_task(meta['session_id']))
+
+    def _can_adopt_session(self, meta: dict[str, Any]) -> bool:
+        bp = meta.get('breakpoint', {})
+        return (not self._is_task_session(meta) and bp.get('status') == 'running'
+                and not bp.get('manual_pause_requested') and not bp.get('active_checkpoint_id'))
 
     def resolve_or_create_session(
         self,
@@ -558,6 +673,14 @@ class BridgeStore:
         ext_id = (external_session_id or "").strip() or None
 
         with self.lock:
+            if ext_id:
+                owner = next((m for m in self.list_sessions() if m.get("external_session_id") == ext_id and m.get("workflow") and not self._is_task_session(m)), None)
+                if owner:
+                    if session_id and session_id != owner["session_id"]:
+                        raise ValueError("cannot replace a managed external-session binding")
+                    if mcp_session_id:
+                        self._mcp_session_bindings[mcp_session_id] = owner["session_id"]
+                    return owner
             # 1. Explicit HumanLoop session_id
             if session_id:
                 try:
@@ -571,6 +694,11 @@ class BridgeStore:
                         external_session_id=ext_id,
                     )
                 else:
+                    if self._is_task_session(meta):
+                        if ext_id and ext_id != meta.get('external_session_id'):
+                            raise ValueError('task belongs to another host')
+                        if mcp_session_id: self._mcp_session_bindings[mcp_session_id] = meta['session_id']
+                        return meta
                     changed = False
                     if ext_id and not meta.get("external_session_id"):
                         meta["external_session_id"] = ext_id
@@ -587,7 +715,7 @@ class BridgeStore:
                     self._mcp_session_bindings[mcp_session_id] = meta["session_id"]
                 return meta
 
-            all_sessions = self.list_sessions()
+            all_sessions = [m for m in self.list_sessions() if not self._is_task_session(m)]
 
             # 2. Exact match on external_session_id
             if ext_id:
@@ -612,7 +740,7 @@ class BridgeStore:
                     for meta in all_sessions:
                         if (
                             meta.get("workspace_dir") == canonical_ws
-                            and meta.get("breakpoint", {}).get("status") != "finished"
+                            and self._can_adopt_session(meta)
                             and not meta.get("external_session_id")
                         ):
                             meta["external_session_id"] = ext_id
@@ -654,7 +782,7 @@ class BridgeStore:
                             if (
                                 existing["session_id"] != bound_sid
                                 and existing.get("workspace_dir") == canonical_ws
-                                and existing.get("breakpoint", {}).get("status") != "finished"
+                                and self._can_adopt_session(existing)
                             ):
                                 self._mcp_session_bindings[mcp_session_id] = existing["session_id"]
                                 return existing
@@ -671,7 +799,7 @@ class BridgeStore:
                 for meta in all_sessions:
                     if (
                         meta.get("workspace_dir") == canonical_ws
-                        and meta.get("breakpoint", {}).get("status") != "finished"
+                        and self._can_adopt_session(meta)
                     ):
                         if mcp_session_id:
                             self._mcp_session_bindings[mcp_session_id] = meta["session_id"]
@@ -814,7 +942,12 @@ class BridgeStore:
             bp = meta["breakpoint"]
             allow = True
             reason = ""
-            if category != "humanloop":
+            workflow_gate = ((False, 'continuation construction is not registered; retry its build operation')
+                             if meta.get('construction_pending') else
+                             self.planning.gate(sid, bare_tool_name(norm_name), category))
+            if workflow_gate is not None:
+                allow, reason = workflow_gate
+            elif category != "humanloop":
                 if bp.get("status") == "paused":
                     allow = False
                     cid = bp.get("active_checkpoint_id") or "current"
@@ -850,6 +983,7 @@ class BridgeStore:
             "allow": allow,
             "reason": reason,
             "status": bp.get("status"),
+            "workflow": self.planning.context(sid),
         }
 
     def handle_post_tool(
@@ -971,6 +1105,9 @@ class BridgeStore:
             if mode is not None:
                 if mode not in VALID_BREAKPOINT_MODES:
                     raise ValueError(f"invalid breakpoint mode: {mode}")
+                if mode == 'off' and self.tasks.is_task(sid):
+                    task=self.tasks.task(sid)
+                    if task['lifecycle'] in ('open','draft'):raise ValueError('managed_task_mode_off_forbidden_use_stop')
                 bp["mode"] = mode
                 if mode == "off" and bp.get("status") == "must_checkpoint":
                     bp["status"] = "running"
@@ -993,6 +1130,11 @@ class BridgeStore:
 
     # ---------- Checkpoint Submission & Decision ----------
 
+    def frozen_checkpoint_context(self, sid, card_id, verify_blobs=True):
+        with self.lock:
+            return read_frozen_context(self, sid, card_id, verify_blobs)
+
+    @serialized_checkpoint
     def submit_checkpoint(
         self,
         *,
@@ -1009,6 +1151,7 @@ class BridgeStore:
         external_session_id: Optional[str] = None,
         mcp_session_id: Optional[str] = None,
         evidence_builder: Optional[Callable[..., dict[str, Any]]] = None,
+        _workflow_control: bool = False,
     ) -> tuple[dict[str, Any], Optional[threading.Event]]:
         if claimed_outcome not in VALID_CLAIMED_OUTCOMES:
             raise ValueError(f"invalid claimed_outcome: {claimed_outcome}")
@@ -1019,19 +1162,28 @@ class BridgeStore:
             workspace_dir=workspace_dir,
             mcp_session_id=mcp_session_id,
         )
+        if meta.get("workflow") and not _workflow_control:
+            raise ValueError("Managed checkpoint requires plan_revision and updates through the planning controller")
         sid = meta["session_id"]
         ws = workspace_dir or meta.get("workspace_dir")
+        if meta.get('construction_pending'):
+            raise ValueError('continuation construction is not registered')
 
-        # 1. Capture workspace snapshot OUTSIDE lock
+        writers = outstanding_writers(self, sid)
+        if writers:
+            raise ValueError('checkpoint_busy: wait for admitted writing/execution calls to settle: ' + ', '.join(writers))
+
+        # Admission and metadata are serialized by serialized_checkpoint; no
+        # waiting for in-flight writers occurs under this lock.
         manifest = self.capture_workspace_snapshot(ws)
 
-        # 2. Read previous checkpoint metadata & interval events OUTSIDE lock
+        # 2. Read previous checkpoint metadata and events at the same boundary.
         prev_card_id = meta.get("last_card_id")
         prev_card_seq = int(meta.get("last_card_seq", 0))
         prev_manifest = self.get_snapshot_manifest(sid, prev_card_id)
         interval_events = self.read_events(sid, after_seq=prev_card_seq)
 
-        # 3. Compute objective evidence OUTSIDE lock
+        # 3. Compute objective evidence before publishing the card.
         objective_evidence: dict[str, Any] = {}
         if evidence_builder is not None:
             objective_evidence = evidence_builder(
@@ -1050,7 +1202,7 @@ class BridgeStore:
             next_idx = int(meta.get("card_count", 0)) + 1
             card_id = f"C{next_idx:02d}"
             created_at = utc_now()
-            should_pause = bool(blocking) and meta["breakpoint"].get("mode") != "off"
+            should_pause = bool(blocking) and (_workflow_control or meta["breakpoint"].get("mode") != "off")
 
             snap_manifest_path = self._snapshots_dir(sid) / card_id / "manifest.json"
             atomic_write_json(snap_manifest_path, manifest)
@@ -1088,6 +1240,7 @@ class BridgeStore:
                     "available": manifest.get("available", False),
                     "file_count": manifest.get("file_count", 0),
                     "skipped_count": len(manifest.get("skipped") or []),
+                    "quality": manifest.get('quality'),
                 },
                 "objective_evidence": objective_evidence,
                 "decision": {
@@ -1097,6 +1250,9 @@ class BridgeStore:
                     "decided_at": None if should_pause else created_at,
                 },
             }
+            card['continuation_freeze'] = freeze_context(self, sid, card, manifest)
+            card['continuation_freeze_sha256'] = digest(card['continuation_freeze'])
+            card['freeze_finalized'] = not _workflow_control
             atomic_write_json(self._cards_dir(sid) / f"{card_id}.json", card)
 
             meta["card_count"] = next_idx
@@ -1129,6 +1285,8 @@ class BridgeStore:
         action: str,
         guidance: str = "",
     ) -> dict[str, Any]:
+        if self.get_session(sid).get("workflow"):
+            raise ValueError("Managed approvals require revision and decision_id at /workflow/decide")
         if action not in VALID_DECISION_ACTIONS:
             raise ValueError(f"invalid decision action: {action}")
         with self.lock:
@@ -1165,12 +1323,16 @@ class BridgeStore:
         )
         return card
 
+    def has_active_waiter(self, sid: str, card_id: str) -> bool:
+        with self.lock:
+            return self._active_waiters.get((sid, card_id), 0) > 0
+
     def wait_for_decision(
         self,
         sid: str,
         card_id: str,
         *,
-        wait_seconds: float = 1800.0,
+        wait_seconds: float = 45.0,
         tick_interval: float = 15.0,
         on_tick: Optional[Callable[[float, float], None]] = None,
         count_empty_wait: bool = False,
@@ -1179,55 +1341,79 @@ class BridgeStore:
         wait_seconds = max(0.05, min(float(wait_seconds), 3600.0))
         tick_interval = max(0.05, float(tick_interval))
 
+        def _decided_payload(dec: dict[str, Any]) -> dict[str, Any]:
+            res: dict[str, Any] = {
+                "status": "decided",
+                "session_id": sid,
+                "checkpoint_id": card_id,
+                "action": dec.get("action"),
+                "guidance": dec.get("guidance", ""),
+            }
+            if dec.get("action") == "task_stop":
+                res["fixed_reply"] = "观测任务已停止"
+                res["conclude_turn"] = True
+            return res
+
         with self.lock:
             card = self.get_card(sid, card_id)
             if card.get("decision", {}).get("status") in ("decided", "auto_continued"):
-                return {
-                    "status": "decided",
-                    "session_id": sid,
-                    "checkpoint_id": card_id,
-                    "action": card["decision"].get("action"),
-                    "guidance": card["decision"].get("guidance", ""),
-                }
+                return _decided_payload(card["decision"])
             waiter = self._waiters.get((sid, card_id))
             if waiter is None:
                 waiter = threading.Event()
                 self._waiters[(sid, card_id)] = waiter
+            self._active_waiters[(sid, card_id)] = self._active_waiters.get((sid, card_id), 0) + 1
 
         started = time.monotonic()
         deadline = started + wait_seconds
-        while True:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                break
-            slice_sec = min(tick_interval, remaining)
-            if waiter.wait(timeout=slice_sec):
-                break
-            if on_tick is not None:
-                try:
-                    on_tick(time.monotonic() - started, wait_seconds)
-                except Exception:
-                    # Client disconnected; leave session paused for reconnect via hl_wait_decision
+        try:
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
                     break
+                slice_sec = min(tick_interval, remaining)
+                if waiter.wait(timeout=slice_sec):
+                    break
+                if on_tick is not None:
+                    try:
+                        on_tick(time.monotonic() - started, wait_seconds)
+                    except Exception:
+                        # Client disconnected; leave session paused for reconnect via hl_wait_decision
+                        break
+        finally:
+            with self.lock:
+                cur = self._active_waiters.get((sid, card_id), 0) - 1
+                if cur <= 0:
+                    self._active_waiters.pop((sid, card_id), None)
+                else:
+                    self._active_waiters[(sid, card_id)] = cur
 
         with self.lock:
             card = self.get_card(sid, card_id)
             dec = card.get("decision", {})
             if dec.get("status") in ("decided", "auto_continued"):
                 self._waiters.pop((sid, card_id), None)
-                return {
-                    "status": "decided",
-                    "session_id": sid,
-                    "checkpoint_id": card_id,
-                    "action": dec.get("action"),
-                    "guidance": dec.get("guidance", ""),
-                }
+                return _decided_payload(dec)
             meta = self.get_session(sid)
             bp = meta["breakpoint"]
             if count_empty_wait:
                 bp["empty_waits"] = int(bp.get("empty_waits", 0)) + 1
                 self._save_meta_locked(meta)
             empty_waits = int(bp.get("empty_waits", 0))
+            if self.tasks.is_task(sid):
+                return {
+                    "status": "waiting_human",
+                    "parked": True,
+                    "auto_wakeup": True,
+                    "session_id": sid,
+                    "checkpoint_id": card_id,
+                    "empty_waits": empty_waits,
+                    "message": (
+                        f"操作员尚未完成断点 {card_id} 审批。请立刻结束本轮（禁止继续轮询 hl_wait_decision，"
+                        f"禁止调用其他工具，也不要展开解释），仅简短回复：「等待操作员在 HumanLoop 审批 {card_id}」。"
+                        "操作员审批后系统会自动唤醒你继续执行。"
+                    ),
+                }
             max_empty = int(bp.get("max_empty_waits", 3))
             if empty_waits >= max_empty:
                 return {

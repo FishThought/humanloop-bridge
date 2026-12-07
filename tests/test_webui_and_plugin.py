@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import urllib.error
 import urllib.request
 
@@ -127,7 +128,7 @@ const ctx = {{
 apply(ctx, {{
   host: '127.0.0.1',
   port: {port},
-  autoStart: false,
+  taskRuntime: false, autoStart: false,
   localLoopbackNoAuth: true,
 }});
 const preHook = handlers['tools/pre-execute'];
@@ -257,6 +258,10 @@ console.log('NATIVE_CORDIS_HOOK_OK');
         )
         old_roots = os.environ.get("HLB_DSH_LOG_ROOTS")
         os.environ["HLB_DSH_LOG_ROOTS"] = str(dsh_root)
+        # A real desktop session may write a newer log while this test runs.
+        # Restrict discovery to the fixture instead of importing user history.
+        scan_roots = patch('dsh_log_parser._default_dsh_scan_roots', return_value=[dsh_root])
+        scan_roots.start()
         try:
             st, disc = req("GET", "/api/dsh/logs?limit=5")
             self.assertEqual(st, 200)
@@ -277,6 +282,7 @@ console.log('NATIVE_CORDIS_HOOK_OK');
                 err_payload = json.loads(exc.read().decode("utf-8"))
                 self.assertIn("error", err_payload)
         finally:
+            scan_roots.stop()
             if old_roots is None:
                 os.environ.pop("HLB_DSH_LOG_ROOTS", None)
             else:

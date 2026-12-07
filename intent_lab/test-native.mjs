@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {translateWithHost,validateTree} from './native-adapter.mjs';
+const nodes=[{id:'g',parent:null,title:'goal',summary:'analysis',block_ids:['b']},{id:'a',parent:'g',title:'attempt',summary:'unverified',block_ids:['b']},{id:'c',parent:'a',title:'cluster',summary:'analysis',block_ids:['b']}];
+let invoked;
+const ctx={sessionProjections:{stateOf:(s,key)=>key==='modelSelection'?{pending:{provider:'test-provider',model:'test-model'},lastUsed:null}:null},llm:{async *stream(options){invoked=options;yield {type:'text-delta',text:JSON.stringify({nodes})};yield {type:'finish',reason:{kind:'stop'}};}}};
+const result=await translateWithHost(ctx,{id:'test'},{blocks:[{id:'b'}]});
+assert.equal(result.provenance.model,'test-model');assert.deepEqual(invoked.tools,[]);assert.equal(result.tree.nodes.length,3);
+assert.throws(()=>validateTree({nodes:nodes.map((n,i)=>i===1?{...n,block_ids:['fake']}:n)},new Set(['b'])));
+assert.throws(()=>validateTree({nodes:nodes.map(n=>n.id==='g'?{...n,parent:'a'}:n)},new Set(['b'])));
+const errorCtx={...ctx,llm:{async *stream(){yield {type:'finish',reason:{kind:'error'}}}}};
+await assert.rejects(translateWithHost(errorCtx,{},{blocks:[{id:'b'}]}));
+const incomplete={...ctx,llm:{async *stream(){yield {type:'text-delta',text:JSON.stringify({nodes})}}}};
+await assert.rejects(translateWithHost(incomplete,{},{blocks:[{id:'b'}]}));
+console.log(JSON.stringify({ok:true,checks:['model selection','empty tools','JSON tree','fake reference rejection','cycle rejection','stream failure','missing finish'],real_native_call:false}));

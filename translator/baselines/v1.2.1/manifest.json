@@ -1,0 +1,8 @@
+{
+  "output-contract.json": "bd464ad5cb7af6fcc65f566bd62ec1fc7c9969aa0a2bcc92bd7b1dc6c85f8f8a",
+  "prompt.py": "8b4f8243d262e6df44378e882defcbfc36861de113a249f5bef0a9ecce563700",
+  "reducer.py": "d199fefec5fce3cc13bd274ca411c76e9eaa2ea19d910538131455ee85a94081",
+  "schema.py": "03340fb9101756db4ecf9e9fc016590cd97200f30e4035144875670194ff0fdd",
+  "sentinel.py": "6f701549249dce91170a5d96301995a27b8d1ab6bb6419894b5c8b974f9c4cb6",
+  "system-prompt.txt": "49820a3e9ecc7083c77250a22bbb63516c82fb9415838f12b4b9d88fe604d86c"
+}

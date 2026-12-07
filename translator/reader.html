@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="humanloop-reader-build" content="__READER_BUILD__"><meta name="viewport" content="width=device-width,initial-scale=1"><title>HumanLoop · 意图阅读台</title>
+<link rel="stylesheet" href="/reader-assets/base.css"><link rel="stylesheet" href="/reader-assets/next.css"><link rel="stylesheet" href="/reader-assets/reader.css">
+<script defer src="/reader-assets/trace-canvas.js"></script><script defer src="/reader-assets/card-canvas.js"></script>
+<script defer src="/reader-assets/node-renderer.js"></script><script defer src="/reader-assets/canvas-pane-layout.js"></script><script defer src="/reader-assets/step4.js"></script><script defer src="/reader-assets/explanation.js"></script><script defer src="/reader-assets/study.js"></script><script defer src="/reader-assets/reader.js"></script></head>
+<body class="intent-reader">
+<aside class="sidebar reader-sidebar"><div class="brand">HumanLoop<small>INTENT READER · 2.3</small></div>
+<p class="side-label">阅读不打断工作</p><small id="reader-build"></small><p id="reader-source">正在读取已提交快照</p>
+<button id="view-lock">锁屏阅读</button><button id="view-latest">查看最新</button><button id="jump-active">跳到当前快照活跃处</button>
+<label><input id="follow-active" type="checkbox"> 跟随活跃分支</label>
+<p class="side-label">后台翻译 · 独立开关</p><button data-action="pause">暂停翻译（等在飞落地）</button><button data-action="cancel">立即取消在飞翻译</button><button data-action="step">单步翻译一批</button><button data-action="resume">继续翻译</button>
+<small>这些按钮不会暂停工作 Agent。锁屏不停止后台翻译，也不隐藏新增风险。</small>
+<label>已提交历史版本<select id="snapshot-picker" aria-label="选择已提交快照"></select></label><button id="older-versions">加载更早版本</button>
+<small id="retention">快照仅本机保存，不进入分享包；首版不自动淘汰正在阅读的历史。</small></aside>
+<main class="reader-main"><header class="reader-header"><div><h1>意图阅读台</h1><p id="caption">等待已提交的语义快照，不生成示意树</p></div><span id="translation-state"></span></header>
+<section class="reader-status" aria-live="polite"><strong id="view-status">正在载入</strong><span id="queue-status"></span></section>
+<section class="step4-preferences" aria-label="阅读偏好与四视图">
+<label>熟悉度<select id="step4-familiarity"><option value="novice">小白</option><option value="intermediate">进阶</option><option value="expert">程序员 / 排错</option></select></label>
+<label>当前目标<select id="step4-goal"><option value="supervise">监工</option><option value="debug">排错</option><option value="review_study">复盘学习</option></select></label>
+<nav role="tablist" aria-label="阅读视图"><button data-reader-view="storyline" role="tab">大白话主线</button><button data-reader-view="tree" role="tab">意图全景树</button><button data-reader-view="artifacts" role="tab">产物与核验</button><button data-reader-view="pivots" role="tab">排坑与拐点</button></nav>
+<p id="step4-verification"></p><p id="step4-eligibility" role="status">过程浏览态 · 学习资格尚未核对</p>
+<details id="step4-dictionary"><summary>术语词典 · 所有档位均可按词展开</summary><label>查词<input id="step4-term-query" maxlength="100"></label><small id="step4-glossary-revision"></small><section id="step4-terms"></section></details>
+<details id="step4-how"><summary>How · 工具与路径细节</summary><p>先看目标、路线与结果；需要细节时切换「意图全景树」定位节点，再打开右侧证据。原文不被改写。</p></details></section>
+<button id="study-open" disabled>验收后复盘 · 自选进入，不自动出题</button>
+<section id="study-panel" class="reader-storyline" hidden aria-label="验收后复盘学习"><h2>POE 复盘 · 目标约90秒，不是考试</h2><p id="study-status" role="status"></p><section id="study-content"></section><label>事前预测<textarea id="study-prediction" maxlength="2000" rows="3"></textarea></label><button id="study-predict">记录预测并看观察（0模型调用）</button><button id="study-reveal">跳过预测，直接看对照（0模型调用）</button><button id="study-generate">确认额外费用，生成可选解析</button><label>你的想法／回答<textarea id="study-learner-turn" maxlength="1000" rows="2"></textarea></label><button id="study-followup">确认额外费用，追问一轮（最多2轮）</button><button id="study-cancel" disabled>取消在途学习作业</button><button id="study-delete" disabled>删除本机此复盘（含预测与模型记录）</button><button id="study-close">返回阅读</button></section>
+<section id="situation" class="reader-situation"><p id="situation-direction"></p><p id="situation-plan"></p><p id="situation-acceptance"></p><small id="situation-quality"></small></section>
+<section id="usage-summary" class="reader-usage" aria-label="翻译助手用量"><span id="usage-historical">读取所读版本账单</span><span id="usage-current"></span></section>
+<section id="risk-banner" class="reader-risk" hidden role="status"></section><p id="reader-message" role="status"></p>
+<details id="storyline" class="reader-storyline" open>
+<summary>全程主线总览卡 <small id="storyline-version">等待同版本快照</small></summary>
+<section id="storyline-content" aria-label="所读快照的全程主线"><p>等待所读快照，不生成示意叙事。</p></section>
+<footer><small>确定性整理 · 0 模型调用；“步”按行动簇计，不代表原始工具次数。</small><button id="storyline-explainer" disabled title="按需只读串讲，需要费用确认">✨ 让助手用大白话串讲一遍</button></footer>
+</details>
+<section id="explanation-panel" class="reader-storyline" aria-label="按需白话串讲"><h2>只读串讲 · 不发送给工作 Agent</h2><label><input id="explain-analogy" type="checkbox"> 可选生活类比（必须说明边界）</label><p id="explain-status" role="status">尚未调用模型</p><button id="explain-confirm" disabled>确认额外费用并生成</button><button id="explain-cancel" disabled>取消串讲作业</button><button id="explain-refresh">刷新只读作业状态</button><section id="explain-result"></section></section>
+<nav id="breadcrumbs" aria-label="聚焦路径"></nav><nav id="crossings" aria-label="跨子树换路"></nav>
+<section id="step4-content" hidden></section>
+<section class="workspace reader-workspace" id="reader-workspace">
+<section class="board"><div class="card-canvas-toolbar"><strong id="focus-label">全局任务</strong><span id="projection-status"></span><div><button id="fit-canvas">适应画布</button><button id="zoom-out" aria-label="缩小">−</button><span id="zoom-label">100%</span><button id="zoom-in" aria-label="放大">＋</button></div></div>
+<div id="viewport" tabindex="0" aria-label="只读意图画布"><div id="world"></div><div id="minimap" class="card-canvas-navigation" aria-label="画布小地图"></div></div>
+<section id="rail" hidden aria-label="紧凑意图分叉轨"></section><nav id="child-links" aria-label="同版本子节点"></nav></section>
+<div id="splitter" role="separator" tabindex="0" aria-label="调整详情宽度" aria-orientation="vertical"></div>
+<aside class="inspector" id="reader-inspector"><header><h2>节点与原始证据</h2><button id="close-drawer">收起证据</button></header>
+<form id="search-form"><label for="search-query">搜索所读版本（中文／文件／错误码）</label><input id="search-query" maxlength="120" autocomplete="off"><button type="submit">查找</button></form><nav id="search-results"></nav>
+<button id="pin-anchor" disabled>钉住所选语义节点</button><details id="anchor-panel"><summary>不可变书签 · 仅上下文坐标</summary><nav id="anchor-list"></nav></details>
+<details id="brief-panel"><summary>六段交接简报 · 只读预览</summary><label for="brief-guidance">用户新指导（可留空）</label><textarea id="brief-guidance" maxlength="2000" rows="3"></textarea><label><input id="brief-postscript" type="checkbox"> 显式附加最新快照中的事后排坑</label><button id="make-brief" disabled>编译所选书签简报（0模型调用）</button><pre id="brief-text"></pre><button id="download-brief" disabled>下载私有简报</button></details>
+<details id="facts-panel"><summary>产物／未验改动／错误／死路</summary><section id="fact-cards"></section></details>
+<details id="metrics-panel"><summary>树体检 · 自动指标不代替人工验收</summary><pre id="metrics-text"></pre></details>
+<p id="selected-title">先在树中单击任意卡片查看详情</p><p id="selected-outcome"></p><p id="selected-basis"></p><nav id="evidence-links"></nav><p id="evidence-empty" class="reader-empty">先在树中单击任意卡片查看详情</p>
+<button id="evidence-explainer" disabled>白话转述此节点（按需）</button>
+<section id="evidence-drawer" hidden><small id="evidence-label"></small><p id="evidence-guide"></p><pre id="evidence-text"></pre><button id="more-evidence" hidden>继续读取原文</button></section>
+<details id="brief-index-panel"><summary>交接简报溢出证据索引（同一内容哈希）</summary><nav id="brief-index"></nav><pre id="brief-index-records"></pre></details>
+<section id="snapshot-notes"><h3>阅读边界</h3><p>完整树、模型前沿和画布投影彼此独立。聚焦不修改语义节点、证据坐标或翻译输入。</p><p>定稿不等于验收通过；蓝色表示观察到动作结果，灰色表示自述或待核验。边界提示仅供阅读，不是工具门禁。</p></section>
+</aside></section></main></body></html>

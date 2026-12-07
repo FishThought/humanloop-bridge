@@ -10,6 +10,7 @@ from pathlib import Path
 import shlex
 import subprocess
 import sys
+import uuid
 from typing import Any, Optional
 import urllib.error
 import urllib.parse
@@ -46,7 +47,7 @@ def init_dsh_project(
     project_dir: Path | str,
     *,
     data_dir: Path | str = HERE / ".runtime",
-    server_url: str = "http://127.0.0.1:8766",
+    server_url: str = "http://127.0.0.1:8777",
     transport: str = "streamable-http",
     no_auth: bool = False,
     fail_closed: bool = False,
@@ -229,7 +230,7 @@ def _api_call(
 
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="HumanLoop Bridge CLI")
-    parser.add_argument("--server", default=os.environ.get("HLB_SERVER_URL", "http://127.0.0.1:8766"))
+    parser.add_argument("--server", default=os.environ.get("HLB_SERVER_URL", "http://127.0.0.1:8777"))
     parser.add_argument("--data-dir", default=os.environ.get("HLB_DATA_DIR", str(HERE / ".runtime")))
     parser.add_argument("--token", default=os.environ.get("HLB_TOKEN"))
 
@@ -267,7 +268,13 @@ def main(argv: Optional[list[str]] = None) -> int:
     p_branch.add_argument("card_id")
     p_branch.add_argument("--guidance", default="")
     p_branch.add_argument("--title", default=None)
-    p_branch.add_argument("--strategy", choices=["copy", "git_worktree"], default="copy")
+    p_branch.add_argument("--strategy", choices=["copy"], default="copy")
+    p_branch.add_argument("--request-id", default=None, help="Reuse this ID to resume the same build")
+    p_branch.add_argument("--target-dir", default=None, help="New branch root; workspace/ and handoff/ are created inside")
+    p_branch.add_argument("--relation-type", choices=['continuation','alternative'], default='continuation')
+    p_branch.add_argument("--reason", default='')
+    p_branch.add_argument("--guidance-id", action='append', default=None)
+    p_branch.add_argument("--no-inherit-guidance", action='store_true')
 
     p_imp = sub.add_parser("import-log", help="Import/sync a dsh session.jsonl.zstd log")
     p_imp.add_argument("session_id")
@@ -300,7 +307,10 @@ def main(argv: Optional[list[str]] = None) -> int:
             data_dir=args.data_dir,
         )
     elif args.command == "branch":
-        body = {"guidance": args.guidance, "strategy": args.strategy}
+        body = {"guidance": args.guidance, "strategy": args.strategy,
+                "request_id": args.request_id or str(uuid.uuid4()), "target_dir": args.target_dir,
+                "relation_type": args.relation_type, "reason": args.reason,
+                "guidance_ids": [] if args.no_inherit_guidance else args.guidance_id}
         if args.title:
             body["title"] = args.title
         res = _api_call(

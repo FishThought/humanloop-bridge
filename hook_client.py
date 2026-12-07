@@ -112,7 +112,7 @@ def _record_capture_gap(cwd: Optional[str], event: str, payload: dict[str, Any],
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="HumanLoop Bridge Hook Client")
     parser.add_argument("event", choices=["pre", "post", "stop"], help="Hook lifecycle phase")
-    parser.add_argument("--server", default=os.environ.get("HLB_SERVER_URL", "http://127.0.0.1:8766"))
+    parser.add_argument("--server", default=os.environ.get("HLB_SERVER_URL", "http://127.0.0.1:8777"))
     parser.add_argument("--token", default=None)
     parser.add_argument("--token-file", default=None)
     parser.add_argument("--session", default=os.environ.get("HLB_SESSION_ID"))

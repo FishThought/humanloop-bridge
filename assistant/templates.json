@@ -1,0 +1,34 @@
+{
+  "contract-draft/v1": {
+    "purpose": "contract_draft",
+    "sha256": "2563f30eecf1b32ed6a445a40b69f7288ed1f615e27c431f2e1d2b105d8b17c1"
+  },
+  "guidance-preview/v1": {
+    "purpose": "guidance_preview",
+    "sha256": "bb23dcb92693abdeb8feac14d5fb1cfbf45d28ca73f338b77d5ed9e28d0d2cc2"
+  },
+  "diff-review/v1": {
+    "purpose": "diff_review",
+    "sha256": "419276118a499a2bff1492c39372dc4218d5f2f9a058400c82eb7e7c304c04d8"
+  },
+  "delivery-review/v1": {
+    "purpose": "delivery_review",
+    "sha256": "fc39699930f7f2d3b91fe6075ef32b282f63af7d9d3ecc2a7a2b4f63bd742f8c"
+  },
+  "storyline-explain/v1": {
+    "purpose": "storyline_explain",
+    "sha256": "9b0def9f6084e1b6f4f5924f70a1caa27ab021be2f50c7582e4139240e157816"
+  },
+  "evidence-explain/v1": {
+    "purpose": "evidence_explain",
+    "sha256": "9bbb666fbaa645d1889ba80f1733910a7d7a24d100192f5cdbc5b02ad719e3c4"
+  },
+  "study-guide-generate/v1": {
+    "purpose": "study_guide_generate",
+    "sha256": "b99b6bfe0fe120ca2f5f55811a3bb47ea8947b7132988e57dbed4ab6342529bd"
+  },
+  "study-guide-followup/v1": {
+    "purpose": "study_guide_followup",
+    "sha256": "36d1d9569c78736457b02664b11f5edef01253bad6d6323b6f1a6b4ef8d5ca3b"
+  }
+}

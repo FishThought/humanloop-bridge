@@ -1,0 +1,2095 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>水月 · 意图庭</title>
+<style>
+/* ────────────────────────────────────────────────────────────────
+   水月 · 意图庭 — 首页
+   美学基准：《情书》雪原与冰封蜻蜓 × 《四月物语》满开樱树与樱吹雪
+   四条影调：高光溢白 · 暗部偏青 · 胶片颗粒 · 低对比大留白
+   中央满开樱花树 + 树下背影主角 + 1:1 等比例水镜倒影 + 冰封蜻蜓
+   单文件，零构建，零外链
+   ──────────────────────────────────────────────────────────────── */
+:root{
+  --sky-1:#9cb9d2; --sky-2:#c4d8e7; --sky-3:#e2edf4; --sky-4:#f3f7fa;
+  --ink:#363f4a; --ink-soft:#4d5864;
+}
+html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#dce8f0}
+body{
+  font-family:system-ui,"Segoe UI","Microsoft YaHei",sans-serif;
+  color:var(--ink);
+  -webkit-font-smoothing:antialiased;
+  cursor:default;
+  user-select:none;
+}
+
+#scene{
+  position:fixed;inset:0;overflow:hidden;
+  transform-origin:52% 50.5%;
+  transition:transform .85s cubic-bezier(.32,.04,.24,1), filter .78s ease;
+  will-change:transform;
+}
+#scene.diving{
+  transform:scale(1.075) translateY(-4.8vh);
+  filter:brightness(1.18) blur(2.4px);
+}
+#scene.returning{
+  transform:scale(1.035) translateY(-1.6vh);
+}
+
+/* 天空底层 + 岩井俊二式左上逆光晨曦晕 */
+#sky{
+  position:absolute;inset:0;
+  background:linear-gradient(180deg,var(--sky-1) 0%,var(--sky-2) 28%,var(--sky-3) 50%,var(--sky-4) 100%);
+}
+#bloom{
+  position:absolute;inset:0;pointer-events:none;mix-blend-mode:screen;
+  background:
+    radial-gradient(54% 40% at 24% 8%,rgba(255,248,247,.76),rgba(255,250,250,0) 68%),
+    radial-gradient(42% 30% at 52% 26%,rgba(255,242,246,.32),rgba(255,255,255,0) 70%),
+    radial-gradient(96% 22% at 50% 50.5%,rgba(255,255,255,.32),rgba(255,255,255,0) 74%);
+}
+
+/* 世界画布 + 动态樱吹雪画布：始终 100% 铺满视口 */
+#world,#fx{position:absolute;inset:0;width:100%;height:100%;display:block}
+#fx{pointer-events:none}
+
+/* 空气雾层：柔和远景层次，保住高调透光感 */
+#mist{
+  position:absolute;inset:0;pointer-events:none;
+  background:
+    linear-gradient(180deg,rgba(232,241,247,0) 24%,rgba(236,243,248,.28) 38%,rgba(241,246,250,.06) 49%,rgba(230,241,248,0) 60%),
+    radial-gradient(125% 68% at 50% 46%,rgba(240,247,251,0) 48%,rgba(218,232,243,.34) 100%);
+}
+
+/* 顶部标识 */
+#mark{
+  position:fixed;left:5vw;top:42px;display:flex;align-items:baseline;gap:12px;
+  opacity:1;z-index:10;
+}
+#mark .c{
+  font-size:12.5px;letter-spacing:.32em;color:rgba(58,74,88,.88);
+  font-family:"Songti SC","STSong","SimSun",serif;
+}
+#mark .d{width:26px;height:1px;background:rgba(76,94,108,.38);align-self:center}
+#mark .l{font-size:8px;letter-spacing:.3em;color:rgba(104,122,138,.74)}
+
+/* 主视觉文字：左侧留白区，与居中樱花树保持舒适呼吸间距 */
+#hero{
+  position:fixed;left:5vw;top:17.5vh;width:min(26vw,360px);
+  opacity:1;z-index:10;
+}
+#hero::before{
+  content:"";position:absolute;left:-14%;top:-20%;width:128%;height:142%;
+  background:radial-gradient(circle at 42% 46%,rgba(255,255,255,.54),rgba(255,255,255,0) 68%);
+  filter:blur(22px);z-index:-1;pointer-events:none;
+}
+#hero .kicker{
+  font-size:10px;letter-spacing:.34em;color:rgba(86,104,119,.92);
+  margin-bottom:16px;
+}
+#hero h1{
+  margin:0;font-size:clamp(28px,3.0vw,46px);font-weight:400;letter-spacing:.16em;
+  line-height:1.25;color:#2f3842;
+  font-family:"Songti SC","STSong","SimSun","Noto Serif SC",Georgia,serif;
+  text-shadow:0 1px 18px rgba(255,255,255,.88);
+  white-space:nowrap;
+}
+#hero h1 em{font-style:normal;color:rgba(146,162,176,.9);margin:0 .06em}
+#hero p{
+  margin:18px 0 0;font-size:13px;line-height:2.1;letter-spacing:.04em;
+  color:rgba(68,84,99,.94);
+  font-family:"Songti SC","STSong","SimSun",serif;
+  text-shadow:0 1px 10px rgba(255,255,255,.92);
+}
+#hero .en{
+  margin-top:12px;font-size:8px;letter-spacing:.28em;
+  color:rgba(108,126,142,.74);
+}
+#hero .cta{
+  display:inline-flex;align-items:center;gap:14px;margin-top:26px;
+  padding:11px 22px;border:1px solid rgba(72,88,104,.26);border-radius:999px;
+  background:rgba(255,255,255,.38);backdrop-filter:blur(8px);
+  color:#36404a;text-decoration:none;font-size:11px;letter-spacing:.26em;
+  transition:background .5s cubic-bezier(.2,.8,.3,1),border-color .5s,transform .5s,box-shadow .5s;
+}
+#hero .cta:hover{
+  background:rgba(255,255,255,.86);border-color:rgba(72,88,104,.46);
+  transform:translateX(3px);box-shadow:0 10px 28px rgba(78,102,124,.15);
+}
+#hero .cta i{display:block;width:20px;height:1px;background:currentColor;opacity:.65;transition:width .5s}
+#hero .cta:hover i{width:32px}
+
+/* 右侧电影海报式竖排诗签 */
+#poem{
+  position:fixed;right:5vw;top:14vh;display:flex;gap:13px;align-items:flex-start;
+  opacity:1;z-index:10;pointer-events:none;
+}
+#poem .col{
+  writing-mode:vertical-rl;
+  font-family:"Songti SC","STSong","SimSun",Georgia,serif;
+  letter-spacing:.34em;
+  text-shadow:0 1px 12px rgba(255,255,255,.78);
+}
+#poem .main{
+  font-size:12.5px;color:rgba(66,82,96,.78);
+  padding-right:10px;border-right:1px solid rgba(86,104,120,.26);
+}
+#poem .sub{
+  font-size:9.5px;color:rgba(104,120,136,.68);
+  padding-top:14px;letter-spacing:.28em;
+}
+
+/* 底部致敬注脚 */
+#credit{
+  position:fixed;right:5vw;bottom:28px;text-align:right;
+  opacity:1;z-index:10;pointer-events:none;
+}
+#credit .a{
+  font-size:9px;letter-spacing:.26em;color:rgba(92,110,126,.76);
+  font-family:"Songti SC","SimSun",serif;
+}
+#credit .b{margin-top:6px;font-size:8px;letter-spacing:.2em;color:rgba(120,136,150,.62)}
+
+/* 胶片颗粒 / 极轻暗角 */
+#grain{
+  position:fixed;inset:0;pointer-events:none;opacity:.052;mix-blend-mode:multiply;z-index:20;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size:180px 180px;
+}
+#vignette{
+  position:fixed;inset:0;pointer-events:none;z-index:21;
+  background:radial-gradient(122% 94% at 48% 42%,rgba(255,255,255,0) 52%,rgba(104,128,148,.16) 100%);
+}
+/* 逆光过曝溶镜转场幕（与 index.html 同源） */
+#veil{
+  position:fixed;inset:0;z-index:50;pointer-events:none;opacity:0;
+  background:
+    radial-gradient(95% 65% at 52% 48%,rgba(255,255,255,.99),rgba(236,245,251,.96) 54%,rgba(218,233,243,.94) 100%);
+  transition:opacity .76s cubic-bezier(.28,.08,.24,1);
+}
+#veil.on{opacity:1}
+#veil.slow{transition:opacity 1.15s cubic-bezier(.22,.82,.32,1)}
+body.leaving #mark,body.leaving #hero,body.leaving #poem,body.leaving #credit{
+  opacity:0 !important;
+  transition:opacity .48s ease !important;
+}
+
+@media (max-width:1120px){
+  #poem{display:none}
+  #hero{width:min(30vw,320px)}
+}
+@media (max-width:860px){
+  #mark{left:7vw;top:24px}
+  #hero{left:7vw;top:67vh;width:86vw}
+  #hero::before{
+    background:radial-gradient(ellipse at 45% 50%,rgba(242,248,252,.86),rgba(242,248,252,0) 74%);
+  }
+  #hero .kicker{margin-bottom:8px;font-size:9px;letter-spacing:.3em}
+  #hero h1{font-size:26px;letter-spacing:.14em}
+  #hero p{margin-top:10px;font-size:12px;line-height:1.85}
+  #hero .en{display:none}
+  #hero .cta{margin-top:14px;padding:9px 18px;font-size:10.5px}
+  #credit{right:7vw;bottom:14px}
+  #credit .b{display:none}
+}
+</style>
+</head>
+<body>
+
+<div id="scene">
+  <div id="sky"></div>
+  <div id="bloom"></div>
+  <canvas id="world"></canvas>
+  <div id="mist"></div>
+  <canvas id="fx"></canvas>
+</div>
+<div id="grain"></div>
+<div id="vignette"></div>
+<div id="veil"></div>
+
+<div id="mark">
+  <span class="c">水月</span><span class="d"></span><span class="l">MIRROR · INTENT GARDEN</span>
+</div>
+
+<div id="hero">
+  <div class="kicker">意图树　·　断点　·　接续　·　分株</div>
+  <h1>水月<em>·</em>意图庭</h1>
+  <p>上面是它本该有的样子，下面是它实际的走法。<br>两者错开多少，就是它离你的预期有多远。</p>
+  <div class="en">THE PLAN ABOVE THE ICE · THE ACTUAL BENEATH IT</div>
+  <a class="cta" href="index.html">进入庭园<i></i></a>
+</div>
+
+<div id="poem" aria-hidden="true">
+  <span class="col sub">雪原樱下 · 镜中意图</span>
+  <span class="col main">もう一度冬、あなたはお元気ですか。</span>
+</div>
+
+<div id="credit">
+  <div class="a">以《情书》的一场雪，致敬藤井树</div>
+  <div class="b">A HOMAGE TO SHUNJI IWAI · 2026</div>
+</div>
+
+<script>
+'use strict';
+/* ══════════════════════════════════════════════════════════════
+   0. 基础工具与确定性伪随机
+   ══════════════════════════════════════════════════════════════ */
+const $ = s => document.querySelector(s);
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const lerp = (a, b, t) => a + (b - a) * t;
+const mulberry32 = a => () => {
+  a |= 0; a = a + 0x6D2B79F5 | 0;
+  let t = Math.imul(a ^ a >>> 15, 1 | a);
+  t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+  return ((t ^ t >>> 14) >>> 0) / 4294967296;
+};
+
+const sceneEl = $('#scene');
+const worldCanvas = $('#world');
+const wCtx = worldCanvas.getContext('2d');
+const fxCanvas = $('#fx');
+const fCtx = fxCanvas.getContext('2d');
+
+let W = 0, H = 0, DPR = 1, ICE = 0;
+let TREE_X = 0, TREE_Y = 0;
+let FIG_X = 0, FIG_Y = 0;
+
+let bgBuf = null;
+let treeBuf = null;
+let figBuf = null;
+let reflectBuf = null;
+let iceBuf = null;
+let canopySources = [];
+
+function makeCanvas(w, h){
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(w * DPR));
+  c.height = Math.max(1, Math.round(h * DPR));
+  const ctx = c.getContext('2d');
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  return { c, ctx };
+}
+
+/* ══════════════════════════════════════════════════════════════
+   1. 远山、晨曦微粉雪峰、远林与雪原（《情书》北海道冬日山脊）
+   ══════════════════════════════════════════════════════════════ */
+function generateAlpineRidge(rnd, w, baseY, peaks){
+  const pts = [];
+  const steps = 160;
+  for (let i = 0; i <= steps; i++){
+    const u = i / steps;
+    let h = 0;
+    for (const p of peaks){
+      const d = (u - p.c) / p.w;
+      const skew = d < 0 ? (p.left || 1.0) : (p.right || 0.82);
+      const profile = Math.pow(Math.max(0, 1 - Math.abs(d * skew) * 0.72), p.pow || 1.45) * Math.exp(-d * d * 0.65);
+      h = Math.max(h, p.h * profile);
+    }
+    const crag =
+      Math.sin(u * 23 + 0.9) * 0.0080 +
+      Math.sin(u * 59 + 2.1) * 0.0038 +
+      Math.sin(u * 113 + 0.4) * 0.0016 +
+      (rnd() - 0.5) * 0.0025;
+    const y = baseY - h - crag * H * clamp(h / (H * 0.13), 0.2, 1.0);
+    pts.push({ x: u * w, y });
+  }
+  return pts;
+}
+
+function drawAlpineLayer(ctx, pts, baseY, fillTop, fillBot, ridgeLight, shadowRidge, blurPx, alpha){
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  if (blurPx > 0) ctx.filter = `blur(${blurPx}px)`;
+
+  ctx.beginPath();
+  ctx.moveTo(-24, baseY + 48);
+  ctx.lineTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+  ctx.lineTo(W + 24, baseY + 48);
+  ctx.closePath();
+
+  const minY = Math.min(...pts.map(p => p.y));
+  const grad = ctx.createLinearGradient(0, minY, 0, baseY + 14);
+  grad.addColorStop(0, fillTop);
+  grad.addColorStop(0.58, fillBot);
+  grad.addColorStop(1, 'rgba(226,237,245,0.78)');
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  ctx.save();
+  ctx.clip();
+  for (let i = 3; i < pts.length - 3; i += 3){
+    const slope = pts[i + 2].y - pts[i - 2].y;
+    const p = pts[i];
+    const span = H * 0.11;
+    if (ridgeLight && slope < -0.35){
+      const rg = ctx.createLinearGradient(p.x - 14, p.y, p.x + 26, p.y + span);
+      rg.addColorStop(0, ridgeLight);
+      rg.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = rg;
+      ctx.beginPath();
+      ctx.moveTo(p.x - 8, p.y - 2);
+      ctx.lineTo(p.x + 12, p.y + 10);
+      ctx.lineTo(p.x + 38, p.y + span);
+      ctx.lineTo(p.x - 28, p.y + span * 0.82);
+      ctx.closePath();
+      ctx.fill();
+    } else if (shadowRidge && slope > 0.45){
+      const sg = ctx.createLinearGradient(p.x, p.y, p.x + 36, p.y + span * 0.9);
+      sg.addColorStop(0, shadowRidge);
+      sg.addColorStop(1, 'rgba(130,152,174,0)');
+      ctx.fillStyle = sg;
+      ctx.beginPath();
+      ctx.moveTo(p.x - 4, p.y);
+      ctx.lineTo(p.x + 28, p.y + span * 0.85);
+      ctx.lineTo(p.x + 6, p.y + span);
+      ctx.lineTo(p.x - 14, p.y + span * 0.45);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+  ctx.restore();
+}
+
+function buildBackground(){
+  const { c, ctx } = makeCanvas(W, H);
+  const rnd = mulberry32(20261205);
+  const snowTop = ICE - H * 0.088;
+
+  // 1) 远景雪峰群（高度适配 50/50 对称冰面）
+  const farPeaks = [
+    { c: 0.05, w: 0.24, h: H * 0.125, left: 0.9, right: 0.85, pow: 1.4 },
+    { c: 0.34, w: 0.24, h: H * 0.200, left: 0.95, right: 0.78, pow: 1.55 },
+    { c: 0.56, w: 0.22, h: H * 0.185, left: 0.88, right: 0.82, pow: 1.5 },
+    { c: 0.79, w: 0.26, h: H * 0.172, left: 0.82, right: 0.92, pow: 1.45 },
+    { c: 0.98, w: 0.20, h: H * 0.130, left: 0.9, right: 0.9, pow: 1.4 }
+  ];
+  const farPts = generateAlpineRidge(rnd, W, snowTop - H * 0.012, farPeaks);
+  drawAlpineLayer(
+    ctx, farPts, snowTop + H * 0.022,
+    'rgba(182,198,214,0.88)',
+    'rgba(164,183,202,0.74)',
+    'rgba(247,221,226,0.46)',
+    'rgba(122,143,166,0.22)',
+    4.0, 0.88
+  );
+
+  // 2) 中景近山脊
+  const midPeaks = [
+    { c: 0.12, w: 0.25, h: H * 0.115, left: 0.85, right: 0.8, pow: 1.35 },
+    { c: 0.43, w: 0.26, h: H * 0.124, left: 0.9, right: 0.76, pow: 1.45 },
+    { c: 0.72, w: 0.24, h: H * 0.132, left: 0.82, right: 0.88, pow: 1.4 },
+    { c: 0.93, w: 0.20, h: H * 0.100, left: 0.9, right: 0.9, pow: 1.35 }
+  ];
+  const midPts = generateAlpineRidge(rnd, W, snowTop + H * 0.005, midPeaks);
+  drawAlpineLayer(
+    ctx, midPts, snowTop + H * 0.022,
+    'rgba(146,166,186,0.80)',
+    'rgba(132,152,172,0.68)',
+    'rgba(234,242,248,0.34)',
+    'rgba(104,124,146,0.20)',
+    2.0, 0.76
+  );
+
+  // 3) 山脚乳白晨雾带
+  const mistG = ctx.createLinearGradient(0, snowTop - H * 0.088, 0, snowTop + H * 0.020);
+  mistG.addColorStop(0, 'rgba(232,240,247,0)');
+  mistG.addColorStop(0.58, 'rgba(236,243,249,0.56)');
+  mistG.addColorStop(1, 'rgba(246,250,253,0.92)');
+  ctx.fillStyle = mistG;
+  ctx.fillRect(0, snowTop - H * 0.088, W, H * 0.11);
+
+  // 4) 远岸柔雾针叶林带
+  ctx.save();
+  ctx.filter = 'blur(1.4px)';
+  ctx.beginPath();
+  ctx.moveTo(0, snowTop + H * 0.014);
+  const treelineSteps = 220;
+  for (let i = 0; i <= treelineSteps; i++){
+    const u = i / treelineSteps;
+    const x = u * W;
+    const cluster = 0.45 + 0.55 * Math.sin(u * 19 + 0.8) * Math.sin(u * 7.5 + 1.2);
+    const centerEase = 1 - 0.52 * Math.exp(-Math.pow((u - 0.50) / 0.16, 2));
+    const hgt = H * (0.002 + Math.max(0, cluster) * 0.011 * centerEase + rnd() * 0.006 * centerEase);
+    ctx.lineTo(x, snowTop + H * 0.005 - hgt);
+  }
+  ctx.lineTo(W, snowTop + H * 0.015);
+  ctx.closePath();
+  const treeLineGrad = ctx.createLinearGradient(0, snowTop - H * 0.013, 0, snowTop + H * 0.013);
+  treeLineGrad.addColorStop(0, 'rgba(104,122,138,0.40)');
+  treeLineGrad.addColorStop(0.65, 'rgba(126,144,160,0.24)');
+  treeLineGrad.addColorStop(1, 'rgba(235,243,248,0)');
+  ctx.fillStyle = treeLineGrad;
+  ctx.fill();
+  ctx.restore();
+
+  // 5) 前景广阔雪原
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(0, snowTop + H * 0.010);
+  ctx.bezierCurveTo(W * 0.20, snowTop - H * 0.004, W * 0.44, snowTop + H * 0.007, W * 0.64, snowTop + H * 0.002);
+  ctx.bezierCurveTo(W * 0.80, snowTop - H * 0.002, W * 0.92, snowTop + H * 0.007, W, snowTop + H * 0.003);
+  ctx.lineTo(W, ICE + 2);
+  ctx.lineTo(0, ICE + 2);
+  ctx.closePath();
+  const snowGrad = ctx.createLinearGradient(0, snowTop, 0, ICE);
+  snowGrad.addColorStop(0, '#eef4f9');
+  snowGrad.addColorStop(0.28, '#fafcfe');
+  snowGrad.addColorStop(0.80, '#f3f8fc');
+  snowGrad.addColorStop(1, '#e8f1f8');
+  ctx.fillStyle = snowGrad;
+  ctx.fill();
+
+  ctx.clip();
+  ctx.filter = `blur(${Math.max(5, H * 0.008)}px)`;
+  const drifts = [
+    [W * 0.16, ICE - H * 0.034, W * 0.26, H * 0.014, 0.28],
+    [W * 0.80, ICE - H * 0.038, W * 0.28, H * 0.013, 0.26],
+    [W * 0.44, ICE - H * 0.062, W * 0.22, H * 0.009, 0.22],
+    [W * 0.64, ICE - H * 0.013, W * 0.26, H * 0.010, 0.24]
+  ];
+  for (const [dx, dy, rx, ry, a] of drifts){
+    ctx.fillStyle = `rgba(182,202,220,${a})`;
+    ctx.beginPath();
+    ctx.ellipse(dx, dy, rx, ry, -0.02, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  bgBuf = c;
+}
+
+/* ══════════════════════════════════════════════════════════════
+   2. 精致满开樱花树（去“爆炸头糊感”：不对称日式古樱层次剪影
+      + 主干中段清透花簇填充 + 外围一圈高清晰五瓣樱花/花苞/花瓣细节）
+   ══════════════════════════════════════════════════════════════ */
+// 精致五瓣单朵樱花（带尖端缺口、微弱瓣缘轮廓与花蕊，清晰不糊）
+function drawFivePetalBlossom(ctx, x, y, r, rot, fill, edgeStroke, centerFill, alpha){
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = fill;
+  if (edgeStroke){
+    ctx.strokeStyle = edgeStroke;
+    ctx.lineWidth = Math.max(0.38, r * 0.085);
+  }
+  for (let i = 0; i < 5; i++){
+    const a = (i * Math.PI * 2) / 5;
+    ctx.save();
+    ctx.rotate(a);
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 0.12);
+    ctx.bezierCurveTo(-r * 0.56, -r * 0.40, -r * 0.48, -r * 1.06, -r * 0.11, -r * 0.96);
+    ctx.lineTo(0, -r * 0.76);
+    ctx.lineTo(r * 0.11, -r * 0.96);
+    ctx.bezierCurveTo(r * 0.48, -r * 1.06, r * 0.56, -r * 0.40, 0, -r * 0.12);
+    ctx.closePath();
+    ctx.fill();
+    if (edgeStroke) ctx.stroke();
+    ctx.restore();
+  }
+  if (centerFill){
+    ctx.fillStyle = centerFill;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.21, 0, Math.PI * 2);
+    ctx.fill();
+    // 极细的放射小花丝点
+    ctx.fillStyle = 'rgba(255,244,230,0.72)';
+    for (let j = 0; j < 5; j++){
+      const sa = (j * Math.PI * 2) / 5 + 0.3;
+      ctx.beginPath();
+      ctx.arc(Math.cos(sa) * r * 0.29, Math.sin(sa) * r * 0.29, Math.max(0.35, r * 0.06), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+// 侧视半开樱花（让外圈花枝朝向更自然立体，不全部死板正面朝向镜头）
+function drawSideBlossom(ctx, x, y, r, rot, fill, edgeStroke, calyxFill, alpha){
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.globalAlpha = alpha;
+
+  // 细小暗红花萼
+  ctx.fillStyle = calyxFill;
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.22, r * 0.42);
+  ctx.lineTo(0, r * 0.76);
+  ctx.lineTo(r * 0.22, r * 0.42);
+  ctx.closePath();
+  ctx.fill();
+
+  // 三片舒展的侧视花瓣
+  ctx.fillStyle = fill;
+  ctx.strokeStyle = edgeStroke;
+  ctx.lineWidth = Math.max(0.35, r * 0.08);
+  const angles = [-0.62, 0, 0.62];
+  for (const a of angles){
+    ctx.save();
+    ctx.rotate(a);
+    ctx.beginPath();
+    ctx.moveTo(0, r * 0.35);
+    ctx.bezierCurveTo(-r * 0.44, -r * 0.05, -r * 0.36, -r * 0.84, -r * 0.08, -r * 0.76);
+    ctx.lineTo(0, -r * 0.60);
+    ctx.lineTo(r * 0.08, -r * 0.76);
+    ctx.bezierCurveTo(r * 0.36, -r * 0.84, r * 0.44, -r * 0.05, 0, r * 0.35);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+// 玲珑樱花花苞（点缀枝梢外圈，增加含苞待放的真实植物细节）
+function drawSakuraBud(ctx, x, y, r, rot, alpha){
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = '#cf839e';
+  ctx.beginPath();
+  ctx.moveTo(0, -r * 1.05);
+  ctx.bezierCurveTo(r * 0.58, -r * 0.35, r * 0.50, r * 0.45, 0, r * 0.55);
+  ctx.bezierCurveTo(-r * 0.50, r * 0.45, -r * 0.58, -r * 0.35, 0, -r * 1.05);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#7c4c5c';
+  ctx.beginPath();
+  ctx.ellipse(0, r * 0.52, r * 0.34, r * 0.24, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+// 外圈单瓣（轻盈游离于枝梢花团外缘，打破圆润轮廓）
+function drawCrownPetal(ctx, x, y, r, rot, fill, edgeStroke, alpha){
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = fill;
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.9, 0);
+  ctx.bezierCurveTo(-r * 0.5, -r * 0.68, r * 0.34, -r * 0.74, r * 0.94, -r * 0.24);
+  ctx.lineTo(r * 0.64, 0);
+  ctx.lineTo(r * 0.94, r * 0.24);
+  ctx.bezierCurveTo(r * 0.34, r * 0.74, -r * 0.5, r * 0.68, -r * 0.9, 0);
+  ctx.closePath();
+  ctx.fill();
+  if (edgeStroke){
+    ctx.strokeStyle = edgeStroke;
+    ctx.lineWidth = 0.4;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// 花簇状底托（用紧凑的梅花瓣状多圆拼出带齿边的小花球，彻底取代模糊大圆块）
+function drawFloralTuft(ctx, x, y, r, rot, fill, alpha){
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = fill;
+  ctx.beginPath();
+  for (let i = 0; i < 5; i++){
+    const a = (i * Math.PI * 2) / 5;
+    const px = Math.cos(a) * r * 0.46;
+    const py = Math.sin(a) * r * 0.46;
+    ctx.moveTo(px + r * 0.56, py);
+    ctx.arc(px, py, r * 0.56, 0, Math.PI * 2);
+  }
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawTaperedCurve(ctx, x0, y0, cx, cy, x1, y1, w0, w1, fill, highlightFill, snowOnTop){
+  const segs = 16;
+  const left = [], right = [], topEdge = [];
+  for (let i = 0; i <= segs; i++){
+    const t = i / segs;
+    const mt = 1 - t;
+    const px = mt * mt * x0 + 2 * mt * t * cx + t * t * x1;
+    const py = mt * mt * y0 + 2 * mt * t * cy + t * t * y1;
+    const tx = 2 * mt * (cx - x0) + 2 * t * (x1 - cx);
+    const ty = 2 * mt * (cy - y0) + 2 * t * (y1 - cy);
+    const len = Math.hypot(tx, ty) || 1;
+    const nx = -ty / len, ny = tx / len;
+    const hw = lerp(w0, w1, t) * 0.5;
+    left.push([px + nx * hw, py + ny * hw]);
+    right.push([px - nx * hw, py - ny * hw]);
+    topEdge.push(ny < 0 ? [px + nx * hw * 0.84, py + ny * hw * 0.84] : [px - nx * hw * 0.84, py - ny * hw * 0.84]);
+  }
+
+  ctx.beginPath();
+  ctx.moveTo(left[0][0], left[0][1]);
+  for (let i = 1; i <= segs; i++) ctx.lineTo(left[i][0], left[i][1]);
+  for (let i = segs; i >= 0; i--) ctx.lineTo(right[i][0], right[i][1]);
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+
+  if (highlightFill && w0 > 2.0){
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(topEdge[0][0], topEdge[0][1]);
+    for (let i = 1; i <= segs; i++) ctx.lineTo(topEdge[i][0], topEdge[i][1]);
+    ctx.strokeStyle = highlightFill;
+    ctx.lineWidth = Math.max(0.75, w0 * 0.22);
+    ctx.lineCap = 'round';
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  if (snowOnTop && w0 > 3.2){
+    const dx = Math.abs(x1 - x0), dy = Math.abs(y1 - y0);
+    if (dx > dy * 0.42){
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(topEdge[1][0], topEdge[1][1] - 0.4);
+      for (let i = 2; i < segs; i++) ctx.lineTo(topEdge[i][0], topEdge[i][1] - 0.4);
+      ctx.strokeStyle = 'rgba(248,252,255,0.56)';
+      ctx.lineWidth = Math.max(0.85, w0 * 0.18);
+      ctx.lineCap = 'round';
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+}
+
+function buildSakuraTree(){
+  const { c, ctx } = makeCanvas(W, H);
+  const rnd = mulberry32(19980404);
+  canopySources = [];
+
+  const isMobile = W < 860;
+  TREE_X = W * (isMobile ? 0.52 : 0.522);
+  TREE_Y = ICE - H * (isMobile ? 0.015 : 0.015);
+
+  const S = Math.min(H * (isMobile ? 0.78 : 0.80), W * (isMobile ? 0.90 : 0.62));
+  const trunkH = S * 0.130;
+  const trunkW = Math.max(11, S * 0.025);
+
+  const backBranches = [];
+  const mainBranches = [];
+  const fineTwigs = [];
+
+  // 清晰分层容器：
+  // 1. backTufts：主干中段后方的清透梅花簇底托（保证中腹充盈不空洞，且本身带花簇齿边不糊）
+  // 2. midTufts：中层小花簇（克制尺寸，保留花团间的明暗间隙）
+  // 3. crispBlossoms：高清晰五瓣樱花（主体 + 外圈主力，细瓣分明）
+  // 4. sideBlossoms / buds / outerPetals：外圈一圈精致侧花、花苞、散落花瓣，打造通透蕾丝边缘！
+  const backTufts = [];
+  const midTufts = [];
+  const crispBlossoms = [];
+  const sideBlossoms = [];
+  const buds = [];
+  const outerPetals = [];
+
+  function lightScoreAt(px, py, ox, oy, rx, ry){
+    const globalBias = clamp(
+      0.52 - ((px - TREE_X) / (S * 0.48)) * 0.15 - ((py - (TREE_Y - S * 0.25)) / (S * 0.30)) * 0.18,
+      0.22, 0.80
+    );
+    const local = (-ox / Math.max(1, rx)) * 0.24 + (-oy / Math.max(1, ry)) * 0.34;
+    return clamp(globalBias + local + (rnd() - 0.5) * 0.24, 0, 1);
+  }
+
+  // 中内层饱满花簇（适度充盈主干分叉区，每团都叠加真实五瓣樱花，杜绝平涂圆点感）
+  function addInteriorBouquet(cx, cy, rx, ry, count, isBack){
+    for (let i = 0; i < count; i++){
+      const a = rnd() * Math.PI * 2;
+      const dist = Math.sqrt(rnd());
+      const ox = Math.cos(a) * dist * rx;
+      const oy = Math.sin(a) * dist * ry;
+      const px = cx + ox, py = cy + oy;
+      const score = lightScoreAt(px, py, ox, oy, rx, ry);
+
+      if (isBack){
+        backTufts.push({
+          x: px, y: py,
+          r: S * (0.0046 + rnd() * 0.0048),
+          rot: rnd() * Math.PI * 2,
+          score,
+          a: 0.60 + rnd() * 0.22
+        });
+        // 后层花簇表面也覆上清晰五瓣樱花，透出枝隙时依旧瓣瓣精致
+        if (rnd() < 0.72){
+          crispBlossoms.push({
+            x: px + (rnd() - 0.5) * S * 0.003,
+            y: py + (rnd() - 0.5) * S * 0.003,
+            r: S * (0.0036 + rnd() * 0.0034),
+            rot: rnd() * Math.PI * 2,
+            light: clamp(score - 0.14, 0.15, 0.85),
+            isOuter: false
+          });
+        }
+      } else {
+        if (rnd() < 0.42){
+          midTufts.push({
+            x: px, y: py,
+            r: S * (0.0042 + rnd() * 0.0040),
+            rot: rnd() * Math.PI * 2,
+            score,
+            a: 0.62 + rnd() * 0.22
+          });
+        }
+        crispBlossoms.push({
+          x: px + (rnd() - 0.5) * S * 0.004,
+          y: py + (rnd() - 0.5) * S * 0.004,
+          r: S * (0.0040 + rnd() * 0.0036),
+          rot: rnd() * Math.PI * 2,
+          light: score,
+          isOuter: false
+        });
+      }
+      if (rnd() < 0.16) canopySources.push({ x: px, y: py });
+    }
+  }
+
+  // 外圈精细花枝簇（彻底不用模糊大圆！全由清晰五瓣花 + 侧视花 + 花苞 + 游离花瓣构成）
+  function addOuterLacySpray(cx, cy, spread, count, twigAng){
+    // 内核只放极少量紧凑小花簇固定层次，外圈完全通透清晰
+    for (let i = 0; i < Math.max(2, (count * 0.28) | 0); i++){
+      const a = rnd() * Math.PI * 2;
+      const d = rnd() * spread * 0.45;
+      const ox = Math.cos(a) * d, oy = Math.sin(a) * d * 0.8;
+      midTufts.push({
+        x: cx + ox, y: cy + oy,
+        r: S * (0.0042 + rnd() * 0.0034),
+        rot: rnd() * Math.PI * 2,
+        score: lightScoreAt(cx + ox, cy + oy, ox, oy, spread, spread),
+        a: 0.58 + rnd() * 0.22
+      });
+    }
+
+    // 清晰五瓣樱花（外围主力，每朵花瓣与花蕊清清楚楚！）
+    for (let i = 0; i < count; i++){
+      const a = rnd() * Math.PI * 2;
+      const dist = (0.22 + 0.78 * Math.sqrt(rnd())) * spread;
+      const ox = Math.cos(a) * dist * 1.18;
+      const oy = Math.sin(a) * dist * 0.88;
+      const px = cx + ox, py = cy + oy;
+      const score = lightScoreAt(px, py, ox, oy, spread, spread);
+
+      if (rnd() < 0.72){
+        crispBlossoms.push({
+          x: px, y: py,
+          r: S * (0.0042 + rnd() * 0.0040),
+          rot: rnd() * Math.PI * 2,
+          light: score,
+          isOuter: true
+        });
+      } else {
+        sideBlossoms.push({
+          x: px, y: py,
+          r: S * (0.0044 + rnd() * 0.0036),
+          rot: a + Math.PI * 0.5 + (rnd() - 0.5) * 0.6,
+          light: score
+        });
+      }
+      if (rnd() < 0.30) canopySources.push({ x: px, y: py });
+    }
+
+    // 最外梢的点睛花苞（粉红含苞感）
+    const nBuds = 2 + ((rnd() * 3) | 0);
+    for (let i = 0; i < nBuds; i++){
+      const a = twigAng + (rnd() - 0.5) * 1.7;
+      const d = spread * (0.78 + rnd() * 0.42);
+      buds.push({
+        x: cx + Math.cos(a) * d,
+        y: cy + Math.sin(a) * d * 0.88,
+        r: S * (0.0024 + rnd() * 0.0018),
+        rot: a + Math.PI * 0.5
+      });
+    }
+
+    // 最外缘微散的单瓣樱花（让整棵树的边缘轻盈通透，完全摆脱圆球感）
+    const nPet = 3 + ((rnd() * 4) | 0);
+    for (let i = 0; i < nPet; i++){
+      const a = twigAng + (rnd() - 0.5) * 2.4;
+      const d = spread * (0.95 + rnd() * 0.55);
+      outerPetals.push({
+        x: cx + Math.cos(a) * d,
+        y: cy + Math.sin(a) * d * 0.90,
+        r: S * (0.0032 + rnd() * 0.0026),
+        rot: rnd() * Math.PI * 2,
+        light: 0.45 + rnd() * 0.55
+      });
+    }
+  }
+
+  // 优雅下垂细花串（枝下垂落的一串清晰小樱花 + 花苞）
+  function addDroopingSpray(sx, sy, len, count){
+    // 一条极纤细的下垂暗嫩枝
+    fineTwigs.push({
+      x0: sx, y0: sy - S * 0.004,
+      cx: sx + S * 0.004, cy: sy + len * 0.5,
+      x1: sx + S * 0.002, y1: sy + len * 0.88,
+      w0: 1.0, w1: 0.45, depth: 0
+    });
+    for (let i = 0; i < count; i++){
+      const t = i / Math.max(1, count - 1);
+      const px = sx + Math.sin(t * 2.4) * S * 0.005 + (rnd() - 0.5) * S * 0.006;
+      const py = sy + t * len;
+      const score = clamp(0.68 - t * 0.18 + (rnd() - 0.5) * 0.18, 0.25, 0.92);
+      if (i === count - 1 && rnd() < 0.65){
+        buds.push({ x: px, y: py + S * 0.002, r: S * 0.0026, rot: Math.PI });
+      } else if (rnd() < 0.68){
+        crispBlossoms.push({
+          x: px, y: py,
+          r: S * (0.0040 + (1 - t * 0.25) * 0.0026),
+          rot: rnd() * Math.PI * 2,
+          light: score,
+          isOuter: true
+        });
+      } else {
+        sideBlossoms.push({
+          x: px, y: py,
+          r: S * 0.0046,
+          rot: Math.PI + (rnd() - 0.5) * 0.8,
+          light: score
+        });
+      }
+      if (i === count - 1) canopySources.push({ x: px, y: py });
+    }
+  }
+
+  // 有机生长：层次错落有致，枝梢露出纤细暗枝承托清晰花团
+  function grow(x, y, ang, len, w, depth, sideBias){
+    const bend = (rnd() - 0.5) * 0.26 + sideBias * 0.15;
+    const midAng = ang + bend * 0.48;
+    const endAng = ang + bend;
+    const cx = x + Math.cos(midAng) * len * 0.52;
+    const cy = y + Math.sin(midAng) * len * 0.52;
+    const x2 = x + Math.cos(endAng) * len;
+    const y2 = y + Math.sin(endAng) * len;
+    const w2 = Math.max(0.6, w * (depth > 3 ? 0.65 : 0.62));
+
+    const seg = { x0: x, y0: y, cx, cy, x1: x2, y1: y2, w0: w, w1: w2, depth };
+    if (depth >= 4){
+      mainBranches.push(seg);
+    } else if (depth >= 2){
+      (rnd() < 0.45 ? backBranches : mainBranches).push(seg);
+    } else {
+      fineTwigs.push(seg);
+    }
+
+    // 主干中段分叉处适度充盈（清晰花簇而非大糊块）
+    if (depth === 4){
+      addInteriorBouquet(x2, y2 - S * 0.006, S * 0.038, S * 0.026, 13, true);
+      if (rnd() < 0.70){
+        addInteriorBouquet(x2, y2 - S * 0.004, S * 0.028, S * 0.020, 9, false);
+      }
+    }
+    if (depth === 3){
+      addInteriorBouquet(cx, cy, S * 0.030, S * 0.022, 10, true);
+      addInteriorBouquet(x2, y2, S * 0.032, S * 0.023, 12, false);
+    }
+    if (depth === 2){
+      addInteriorBouquet(x2, y2, S * 0.026, S * 0.019, 10, false);
+    }
+    // 末级细枝（整棵树最外围一圈！）：全用清晰五瓣花、侧花、花苞和散瓣，零模糊感！
+    if (depth <= 1){
+      addOuterLacySpray(x2, y2, S * (depth === 0 ? 0.022 : 0.018), depth === 0 ? 9 : 6, endAng);
+      if (depth === 0 && y2 > TREE_Y - S * 0.28 && rnd() < 0.26){
+        addDroopingSpray(x2, y2 + S * 0.003, S * (0.018 + rnd() * 0.018), 4 + ((rnd() * 2) | 0));
+      }
+      if (depth <= 0) return;
+    }
+
+    const nKids = depth >= 4 ? (rnd() < 0.56 ? 3 : 2) : (rnd() < 0.36 ? 3 : 2);
+    for (let i = 0; i < nKids; i++){
+      const t = nKids === 1 ? 0 : (i / (nKids - 1) - 0.5) * 2;
+      const spread = t * (depth >= 4 ? 0.45 : 0.42) + (rnd() - 0.5) * 0.22;
+      let nextAng = endAng + spread;
+
+      if (depth <= 2){
+        if (nextAng < -Math.PI * 0.62) nextAng -= 0.08;
+        else if (nextAng > -Math.PI * 0.38) nextAng += 0.08;
+      }
+      nextAng = clamp(nextAng, -Math.PI + 0.10, -0.10);
+
+      const attach = depth <= 3 && i === 1 && nKids === 3 ? 0.68 : 0.96;
+      const mt = 1 - attach;
+      const sx = mt * mt * x + 2 * mt * attach * cx + attach * attach * x2;
+      const sy = mt * mt * y + 2 * mt * attach * cy + attach * attach * y2;
+
+      grow(
+        sx, sy, nextAng,
+        len * (0.65 + rnd() * 0.16),
+        w2 * (0.92 + rnd() * 0.12),
+        depth - 1,
+        sideBias * 0.55 + t * 0.14
+      );
+    }
+  }
+
+  // 主干：优雅 S 形古樱树干 + 抓雪老根
+  const trunkTopX = TREE_X - S * 0.012;
+  const trunkTopY = TREE_Y - trunkH;
+  const trunkMidX = TREE_X + S * 0.009;
+  const trunkMidY = TREE_Y - trunkH * 0.52;
+  mainBranches.push({
+    x0: TREE_X, y0: TREE_Y + S * 0.004,
+    cx: trunkMidX, cy: trunkMidY,
+    x1: trunkTopX, y1: trunkTopY,
+    w0: trunkW * 1.26, w1: trunkW * 0.72,
+    depth: 6
+  });
+
+  mainBranches.push(
+    { x0: TREE_X - trunkW * 0.32, y0: TREE_Y - S * 0.012, cx: TREE_X - trunkW * 0.85, cy: TREE_Y - S * 0.002, x1: TREE_X - trunkW * 1.65, y1: TREE_Y + S * 0.004, w0: trunkW * 0.42, w1: trunkW * 0.11, depth: 5 },
+    { x0: TREE_X + trunkW * 0.28, y0: TREE_Y - S * 0.010, cx: TREE_X + trunkW * 0.90, cy: TREE_Y - S * 0.001, x1: TREE_X + trunkW * 1.72, y1: TREE_Y + S * 0.004, w0: trunkW * 0.38, w1: trunkW * 0.10, depth: 5 }
+  );
+
+  // 五根有明显高低错落与不对称风姿的主枝（彻底打破半圆形雨伞/蘑菇轮廓！）
+  // 左下舒展长翼轻覆主角，中左略高隆起主冠，中右轻落透气，右侧分高低两层优雅延展
+  const primarySpec = [
+    { ang: -Math.PI * 0.85, len: S * 0.136, w: trunkW * 0.52, d: 5, bias: -0.34, t: 0.82 }, // 左长横展风翼（优美覆过主角上方）
+    { ang: -Math.PI * 0.64, len: S * 0.132, w: trunkW * 0.50, d: 5, bias: -0.10, t: 0.96 }, // 左中主峰（全树最高处）
+    { ang: -Math.PI * 0.48, len: S * 0.092, w: trunkW * 0.44, d: 4, bias:  0.04, t: 1.00 }, // 中腹短枝（制造自然起伏与中腹充盈）
+    { ang: -Math.PI * 0.34, len: S * 0.118, w: trunkW * 0.49, d: 5, bias:  0.16, t: 0.94 }, // 右上副冠（比左峰略低，不对称美）
+    { ang: -Math.PI * 0.17, len: S * 0.132, w: trunkW * 0.46, d: 5, bias:  0.30, t: 0.78 }  // 右下长横展枝（随风向右舒展）
+  ];
+  for (const b of primarySpec){
+    const mt = 1 - b.t;
+    const sx = mt * mt * TREE_X + 2 * mt * b.t * trunkMidX + b.t * b.t * trunkTopX;
+    const sy = mt * mt * TREE_Y + 2 * mt * b.t * trunkMidY + b.t * b.t * trunkTopY;
+    grow(sx, sy, b.ang, b.len, b.w, b.d, b.bias);
+  }
+
+  // 在主干中腹分叉处做饱满清晰的花簇填充（每朵皆带清晰五瓣，使树心丰润不露空架）
+  const coreBouquets = [
+    [-0.072, -0.215, 0.048, 0.030, 18, true],
+    [ 0.000, -0.228, 0.058, 0.036, 22, true],
+    [ 0.072, -0.208, 0.048, 0.030, 18, true],
+    [-0.048, -0.238, 0.036, 0.024, 16, false],
+    [ 0.044, -0.230, 0.038, 0.025, 16, false],
+    [-0.008, -0.272, 0.046, 0.028, 18, false],
+    // 紧贴主干分叉点略上方的一簇轻盈前景花，让树干仿佛从花丛中探出
+    [-0.012, -0.188, 0.028, 0.018, 12, false]
+  ];
+  for (const [dx, dy, rx, ry, cnt, isBack] of coreBouquets){
+    addInteriorBouquet(TREE_X + dx * S, TREE_Y + dy * S, rx * S, ry * S, cnt, isBack);
+  }
+
+  // 外缘几缕迎风探出的灵动细花枝（让树冠轮廓真正像手绘古樱般自然参差、瓣影灵动）
+  const reachingTwigs = [
+    { x0: -0.175, y0: -0.215, ang: -2.72, len: 0.056 },
+    { x0: -0.125, y0: -0.320, ang: -2.28, len: 0.052 },
+    { x0: -0.045, y0: -0.365, ang: -1.78, len: 0.048 },
+    { x0:  0.095, y0: -0.330, ang: -1.08, len: 0.050 },
+    { x0:  0.175, y0: -0.255, ang: -0.58, len: 0.058 },
+    { x0:  0.190, y0: -0.180, ang: -0.24, len: 0.054 }
+  ];
+  for (const rt of reachingTwigs){
+    const sx = TREE_X + rt.x0 * S;
+    const sy = TREE_Y + rt.y0 * S;
+    const ex = sx + Math.cos(rt.ang) * rt.len * S;
+    const ey = sy + Math.sin(rt.ang) * rt.len * S;
+    const cx = (sx + ex) * 0.5 + (rnd() - 0.5) * S * 0.012;
+    const cy = (sy + ey) * 0.5 - S * 0.008;
+    fineTwigs.push({ x0: sx, y0: sy, cx, cy, x1: ex, y1: ey, w0: 1.5, w1: 0.55, depth: 0 });
+    addOuterLacySpray(ex, ey, S * 0.020, 8, rt.ang);
+  }
+
+  // 下缘几缕清晰垂樱细花串
+  const droopSpec = [
+    [-0.195, -0.168, 0.026],
+    [-0.125, -0.178, 0.026],
+    [-0.056, -0.186, 0.020],
+    [ 0.068, -0.180, 0.022],
+    [ 0.145, -0.172, 0.026],
+    [ 0.205, -0.162, 0.024]
+  ];
+  for (const [dx, dy, len] of droopSpec){
+    addDroopingSpray(TREE_X + dx * S, TREE_Y + dy * S, len * S, 5);
+  }
+
+  /* ── 分层绘制（去掉重度模糊底晕，全流程保持清晰锐利的花瓣细节！）── */
+
+  // Layer 1: 仅在冠心内部垫极轻的一抹粉气（绝不溢到外轮廓把边缘弄糊）
+  ctx.save();
+  ctx.filter = `blur(${Math.max(4, S * 0.007)}px)`;
+  for (let i = 0; i < backTufts.length; i += 5){
+    const p = backTufts[i];
+    ctx.fillStyle = 'rgba(240,202,216,0.14)';
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r * 1.25, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // Layer 2: 主干后方花簇底托（梅花瓣齿边形状，不糊且充盈中腹）
+  for (const p of backTufts){
+    const fill = p.score < 0.36 ? '#bd8ea2' : (p.score < 0.66 ? '#daa8bb' : '#efd0dc');
+    drawFloralTuft(ctx, p.x, p.y, p.r, p.rot, fill, p.a);
+  }
+
+  // Layer 3: 深处次级枝
+  for (const s of backBranches){
+    drawTaperedCurve(ctx, s.x0, s.y0, s.cx, s.cy, s.x1, s.y1, s.w0, s.w1, 'rgba(64,74,86,0.84)', 'rgba(132,150,168,0.22)', false);
+  }
+
+  // Layer 4: 主干与主枝（树皮肌理 + 横向皮孔 + 枝背薄雪）
+  for (const s of mainBranches){
+    drawTaperedCurve(ctx, s.x0, s.y0, s.cx, s.cy, s.x1, s.y1, s.w0, s.w1, '#313943', 'rgba(138,158,178,0.34)', true);
+  }
+
+  ctx.save();
+  ctx.strokeStyle = 'rgba(22,28,36,0.36)';
+  ctx.lineWidth = Math.max(0.75, trunkW * 0.055);
+  for (let i = -2; i <= 2; i++){
+    const ox = i * trunkW * 0.14;
+    ctx.beginPath();
+    ctx.moveTo(TREE_X + ox * 1.18, TREE_Y - S * 0.008);
+    ctx.quadraticCurveTo(trunkMidX + ox * 0.88, trunkMidY, trunkTopX + ox * 0.52, trunkTopY + S * 0.012);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(148,164,180,0.22)';
+  ctx.lineWidth = 0.8;
+  for (let i = 1; i <= 7; i++){
+    const t = i / 8.5;
+    const mt = 1 - t;
+    const bx = mt * mt * TREE_X + 2 * mt * t * trunkMidX + t * t * trunkTopX;
+    const by = mt * mt * TREE_Y + 2 * mt * t * trunkMidY + t * t * trunkTopY;
+    const hw = lerp(trunkW * 0.42, trunkW * 0.28, t);
+    ctx.beginPath();
+    ctx.moveTo(bx - hw * 0.7, by);
+    ctx.lineTo(bx + hw * 0.35, by - 0.5);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Layer 5: 纤细末梢暗枝（延伸至外圈清晰花团之间，让每簇外围樱花都有枝可依）
+  for (const s of fineTwigs){
+    drawTaperedCurve(ctx, s.x0, s.y0, s.cx, s.cy, s.x1, s.y1, s.w0, s.w1, 'rgba(56,66,78,0.68)', null, false);
+  }
+
+  // Layer 6: 中层紧凑梅花簇（保留层次阴暗面，让前景五瓣花跳出来）
+  for (const p of midTufts){
+    const fill = p.score < 0.34 ? '#c793a8' : (p.score < 0.68 ? '#e3b2c4' : '#f4d6e1');
+    drawFloralTuft(ctx, p.x, p.y, p.r, p.rot, fill, p.a);
+  }
+
+  // Layer 7: 主角层——高清晰五瓣樱花（内层与外圈通体瓣瓣分明，微弱粉边勾出细腻质感）
+  for (const f of crispBlossoms){
+    let fill, edge, core;
+    if (f.light > 0.74){
+      fill = '#fff6f9';
+      edge = 'rgba(208,144,168,0.34)';
+      core = 'rgba(214,136,162,0.72)';
+    } else if (f.light > 0.44){
+      fill = '#f8dce6';
+      edge = 'rgba(192,124,148,0.36)';
+      core = 'rgba(196,116,142,0.74)';
+    } else {
+      fill = '#e3aec1';
+      edge = 'rgba(164,98,122,0.36)';
+      core = 'rgba(166,94,118,0.74)';
+    }
+    drawFivePetalBlossom(ctx, f.x, f.y, f.r, f.rot, fill, edge, core, f.isOuter ? 0.96 : 0.90);
+  }
+
+  // Layer 8: 外圈侧视半开樱花（带小花萼，立体舒展）
+  for (const sb of sideBlossoms){
+    const fill = sb.light > 0.65 ? '#fff3f7' : (sb.light > 0.38 ? '#f5d2df' : '#e2a9bd');
+    drawSideBlossom(ctx, sb.x, sb.y, sb.r, sb.rot, fill, 'rgba(190,122,146,0.36)', 'rgba(132,76,94,0.72)', 0.94);
+  }
+
+  // Layer 9: 枝梢樱花花苞与最外缘轻盈单瓣（雕琢出清晰精致的蕾丝树冠边！）
+  for (const b of buds){
+    drawSakuraBud(ctx, b.x, b.y, b.r, b.rot, 0.92);
+  }
+  for (const op of outerPetals){
+    const fill = op.light > 0.72 ? '#fff4f8' : '#f3cbd9';
+    drawCrownPetal(ctx, op.x, op.y, op.r, op.rot, fill, 'rgba(194,126,150,0.34)', 0.90);
+  }
+
+  // 树下雪面长影 + 根部雪包 + 树下落樱
+  ctx.save();
+  const treeShadow = ctx.createLinearGradient(TREE_X, TREE_Y, TREE_X + S * 0.32, TREE_Y + S * 0.015);
+  treeShadow.addColorStop(0, 'rgba(124,148,172,0.38)');
+  treeShadow.addColorStop(0.55, 'rgba(136,160,182,0.20)');
+  treeShadow.addColorStop(1, 'rgba(148,170,190,0)');
+  ctx.fillStyle = treeShadow;
+  ctx.beginPath();
+  ctx.ellipse(TREE_X + S * 0.12, TREE_Y + S * 0.005, S * 0.155, S * 0.011, 0.03, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#f8fbfd';
+  ctx.beginPath();
+  ctx.ellipse(TREE_X, TREE_Y + S * 0.004, S * 0.042, S * 0.0085, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  for (let i = 0; i < 54; i++){
+    const px = TREE_X + (rnd() - 0.52) * S * 0.42;
+    const py = TREE_Y + (rnd() - 0.38) * S * 0.024;
+    if (py >= ICE - 2) continue;
+    ctx.fillStyle = rnd() < 0.45 ? 'rgba(232,178,196,0.78)' : 'rgba(246,214,225,0.82)';
+    ctx.beginPath();
+    ctx.ellipse(px, py, 1.5 + rnd() * 1.8, 0.75 + rnd() * 0.85, rnd() * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  treeBuf = c;
+}
+
+/* ══════════════════════════════════════════════════════════════
+   3. 树下主角（严格还原《情书》两张参考海报中的渡边博子）
+   ══════════════════════════════════════════════════════════════ */
+function buildProtagonist(){
+  const { c, ctx } = makeCanvas(W, H);
+  const isMobile = W < 860;
+  const S = Math.min(H * (isMobile ? 0.78 : 0.80), W * (isMobile ? 0.90 : 0.62));
+
+  FIG_X = TREE_X - S * (isMobile ? 0.070 : 0.072);
+  FIG_Y = ICE - H * (isMobile ? 0.010 : 0.0105);
+
+  const figH = clamp(H * (isMobile ? 0.068 : 0.072), 52, 80);
+  const k = figH / 100;
+
+  ctx.save();
+  ctx.translate(FIG_X, FIG_Y);
+
+  // 3.1 雪地足迹
+  const steps = [
+    { x: -26, y: 10.0, rx: 4.1, ry: 1.38, a: 0.36 },
+    { x: -17, y: 8.1,  rx: 3.9, ry: 1.30, a: 0.40 },
+    { x: -19, y: 6.1,  rx: 3.7, ry: 1.24, a: 0.44 },
+    { x: -11, y: 4.5,  rx: 3.5, ry: 1.18, a: 0.48 },
+    { x: -13, y: 2.8,  rx: 3.3, ry: 1.12, a: 0.52 },
+    { x:  -5, y: 1.5,  rx: 3.1, ry: 1.04, a: 0.56 }
+  ];
+  for (const st of steps){
+    const sy = st.y * k;
+    if (FIG_Y + sy >= ICE - 1.5) continue;
+    ctx.fillStyle = `rgba(104,132,160,${st.a})`;
+    ctx.beginPath();
+    ctx.ellipse(st.x * k, sy, st.rx * k, st.ry * k, -0.08, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = `rgba(255,255,255,${Math.min(0.88, st.a * 1.3)})`;
+    ctx.beginPath();
+    ctx.ellipse((st.x - 0.7) * k, sy - 0.35 * k, st.rx * 0.7 * k, st.ry * 0.46 * k, -0.08, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 3.2 向右延伸的修长冷蓝晨光斜影
+  ctx.save();
+  const shLen = 265 * k;
+  const shGrad = ctx.createLinearGradient(0, 0, shLen, 11 * k);
+  shGrad.addColorStop(0, 'rgba(78,104,134,0.58)');
+  shGrad.addColorStop(0.45, 'rgba(102,128,156,0.38)');
+  shGrad.addColorStop(0.80, 'rgba(124,148,174,0.18)');
+  shGrad.addColorStop(1, 'rgba(148,170,192,0)');
+  ctx.fillStyle = shGrad;
+  ctx.beginPath();
+  ctx.moveTo(-10 * k, 0.8 * k);
+  ctx.lineTo(10 * k, -1.6 * k);
+  ctx.lineTo(shLen, 7.2 * k);
+  ctx.lineTo(shLen * 0.94, 12.2 * k);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = 'rgba(58,76,96,0.48)';
+  ctx.beginPath();
+  ctx.ellipse(2 * k, 0.4 * k, 14 * k, 2.5 * k, 0.04, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  ctx.scale(k, k);
+
+  // 3.3 深炭黑长裙
+  const skirtGrad = ctx.createLinearGradient(-16, -44, 13, 0);
+  skirtGrad.addColorStop(0, '#3a424e');
+  skirtGrad.addColorStop(0.40, '#222831');
+  skirtGrad.addColorStop(1, '#151a22');
+  ctx.fillStyle = skirtGrad;
+  ctx.beginPath();
+  ctx.moveTo(-8.0, -45);
+  ctx.lineTo(7.4, -45);
+  ctx.bezierCurveTo(9.4, -30, 10.2, -14, 10.8, -1.0);
+  ctx.quadraticCurveTo(1.2, 1.5, -14.2, -0.5);
+  ctx.bezierCurveTo(-16.6, -1.6, -13.4, -16, -10.4, -31);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = 'rgba(10,13,18,0.52)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(-2.6, -43); ctx.quadraticCurveTo(-4.4, -22, -5.8, -1.2);
+  ctx.moveTo(3.2, -43);  ctx.quadraticCurveTo(4.0, -22, 4.8, -1.2);
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(182,202,220,0.32)';
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.moveTo(-8.4, -43);
+  ctx.bezierCurveTo(-11.0, -28, -14.2, -13, -13.8, -1.2);
+  ctx.stroke();
+
+  // 3.4 砖红 / 锈红羊毛短大衣
+  const coatGrad = ctx.createLinearGradient(-13, -82, 13, -43);
+  coatGrad.addColorStop(0, '#ce6b56');
+  coatGrad.addColorStop(0.36, '#ae4a3c');
+  coatGrad.addColorStop(0.76, '#87332c');
+  coatGrad.addColorStop(1, '#632221');
+  ctx.fillStyle = coatGrad;
+  ctx.beginPath();
+  ctx.moveTo(-4.6, -84.5);
+  ctx.quadraticCurveTo(0, -86.2, 4.6, -84.5);
+  ctx.bezierCurveTo(9.8, -83.2, 13.8, -79.2, 12.8, -72.0);
+  ctx.bezierCurveTo(12.2, -68.2, 9.6, -64.4, 9.0, -59.5);
+  ctx.bezierCurveTo(9.2, -53.5, 9.8, -47.5, 9.0, -42.5);
+  ctx.quadraticCurveTo(0, -40.2, -9.2, -42.5);
+  ctx.bezierCurveTo(-9.8, -47.5, -9.2, -53.5, -9.0, -59.5);
+  ctx.bezierCurveTo(-9.8, -64.4, -12.6, -68.2, -13.2, -72.2);
+  ctx.bezierCurveTo(-14.0, -79.2, -9.8, -83.2, -4.6, -84.5);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = 'rgba(72,22,22,0.42)';
+  ctx.lineWidth = 1.15;
+  ctx.beginPath();
+  ctx.moveTo(-8.2, -71); ctx.quadraticCurveTo(-5.8, -62, -6.2, -44);
+  ctx.moveTo(8.0, -71);  ctx.quadraticCurveTo(5.6, -62, 6.0, -44);
+  ctx.moveTo(0.4, -81);  ctx.lineTo(0.2, -43);
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(246,192,174,0.52)';
+  ctx.lineWidth = 1.25;
+  ctx.beginPath();
+  ctx.moveTo(-4.8, -84.2);
+  ctx.bezierCurveTo(-9.8, -82.8, -13.4, -78.8, -12.6, -72.0);
+  ctx.bezierCurveTo(-12.0, -68.0, -9.4, -64.2, -8.8, -56.0);
+  ctx.stroke();
+
+  ctx.fillStyle = '#4c2627';
+  ctx.beginPath();
+  ctx.ellipse(0, -84.2, 5.2, 2.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 3.5 深棕黑短发 + 左上逆光发晕
+  const hairGrad = ctx.createLinearGradient(-7, -100, 7, -84);
+  hairGrad.addColorStop(0, '#463e45');
+  hairGrad.addColorStop(0.45, '#272329');
+  hairGrad.addColorStop(1, '#18171d');
+  ctx.fillStyle = hairGrad;
+  ctx.beginPath();
+  ctx.moveTo(-5.4, -85.5);
+  ctx.bezierCurveTo(-7.2, -89.5, -7.2, -96.5, -3.2, -99.6);
+  ctx.bezierCurveTo(-0.4, -101.2, 3.6, -100.8, 5.8, -97.6);
+  ctx.bezierCurveTo(7.4, -94.8, 7.0, -88.8, 5.0, -85.2);
+  ctx.quadraticCurveTo(0, -83.4, -5.4, -85.5);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = 'rgba(226,236,246,0.66)';
+  ctx.lineWidth = 1.15;
+  ctx.beginPath();
+  ctx.moveTo(-6.0, -91.2);
+  ctx.bezierCurveTo(-6.2, -96.2, -3.4, -99.4, 1.4, -99.8);
+  ctx.stroke();
+
+  ctx.restore();
+  figBuf = c;
+}
+
+/* ══════════════════════════════════════════════════════════════
+   4. 合成水上倒影源（物理像素采样，用于 1:1 等比例水镜倒影）
+   ══════════════════════════════════════════════════════════════ */
+function buildReflectionSource(){
+  const { c, ctx } = makeCanvas(W, ICE);
+  const srcW = bgBuf.width;
+  const srcH = Math.round(ICE * DPR);
+  ctx.drawImage(bgBuf, 0, 0, srcW, srcH, 0, 0, W, ICE);
+  ctx.drawImage(treeBuf, 0, 0, srcW, srcH, 0, 0, W, ICE);
+  ctx.drawImage(figBuf, 0, 0, srcW, srcH, 0, 0, W, ICE);
+  reflectBuf = c;
+}
+
+/* ══════════════════════════════════════════════════════════════
+   5. 冰封蜻蜓（致敬《情书》冰冻蜻蜓：静止封存、解剖对称双侧四翅、
+      细腻翅脉与翅痣、冰下投影、微气泡、放射状细冰裂与表面冰釉反光）
+   ══════════════════════════════════════════════════════════════ */
+function drawFrozenDragonfly(ctx){
+  const isMobile = W < 860;
+  // 停封在左下方澄澈冰层中，避开文字与树冠倒影，成为冷寂冰面上的点睛静物
+  const x = W * (isMobile ? 0.18 : 0.215);
+  const y = ICE + H * (isMobile ? 0.068 : 0.185);
+  const k = clamp(Math.min(W, H) / 1000 * (isMobile ? 0.80 : 0.98), 0.60, 1.08);
+  const angle = -0.54; // 静谧斜卧在冰层中（约 -31°）
+
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.scale(k, k);
+
+  // ── 5.1 冰层包裹底座（淡冰蓝凹晕 + 冰下偏移软影，营造"封在冰块里面"的厚度）──
+  const pocketG = ctx.createRadialGradient(0, 4, 4, 0, 4, 58);
+  pocketG.addColorStop(0, 'rgba(202,223,238,0.44)');
+  pocketG.addColorStop(0.55, 'rgba(220,236,247,0.22)');
+  pocketG.addColorStop(1, 'rgba(230,242,250,0)');
+  ctx.fillStyle = pocketG;
+  ctx.beginPath();
+  ctx.ellipse(0, 4, 58, 42, 0.1, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 冰厚折射投影（稍微向右下偏移，表现冰层约 2cm 的透明厚度）
+  ctx.save();
+  ctx.translate(3.2, 4.2);
+  ctx.filter = 'blur(2.0px)';
+  ctx.fillStyle = 'rgba(92,118,144,0.28)';
+  // 身体影
+  ctx.beginPath();
+  ctx.ellipse(0, 12, 2.5, 22, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // 左右四翅影
+  for (const dir of [-1, 1]){
+    ctx.beginPath();
+    ctx.ellipse(dir * 22, -7.5, 21, 3.6, dir * -0.14, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(dir * 19, 1.5, 18.5, 4.4, dir * 0.22, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // ── 5.2 左右对称四片真翅（前翅狭长略前展，后翅基部较宽略后展，含翅脉与翅痣）──
+  function drawWing(dir, isFore){
+    ctx.save();
+    // 从胸部左右两侧对称生出（不再全堆在一边！）
+    ctx.translate(dir * 2.4, isFore ? -6.2 : -2.6);
+    ctx.rotate(dir * (isFore ? -0.15 : 0.24));
+
+    const L = isFore ? 38.5 : 34.5;
+    const Wmax = isFore ? 5.6 : 7.0;
+
+    // 翅膜轮廓（真实蜻蜓前缘平直、后缘柔和外弧）
+    ctx.beginPath();
+    ctx.moveTo(0, -0.8);
+    ctx.quadraticCurveTo(dir * L * 0.55, -Wmax * 0.62, dir * L, -Wmax * 0.16);
+    ctx.bezierCurveTo(dir * (L + 1.8), Wmax * 0.24, dir * L * 0.72, Wmax * 0.96, dir * L * 0.34, Wmax * 0.94);
+    ctx.quadraticCurveTo(dir * L * 0.10, Wmax * 0.85, 0, 1.5);
+    ctx.closePath();
+
+    // 冰封半透明烟琥珀/微冷虹彩翅膜
+    const wg = ctx.createLinearGradient(0, 0, dir * L, 0);
+    wg.addColorStop(0, 'rgba(130,116,102,0.34)');
+    wg.addColorStop(0.28, 'rgba(196,214,228,0.28)');
+    wg.addColorStop(0.75, 'rgba(232,243,250,0.24)');
+    wg.addColorStop(1, 'rgba(245,250,255,0.32)');
+    ctx.fillStyle = wg;
+    ctx.fill();
+
+    // 翅前缘主脉（较深）
+    ctx.strokeStyle = 'rgba(72,76,84,0.68)';
+    ctx.lineWidth = 0.85;
+    ctx.stroke();
+
+    // 细密翅脉纵横网纹（在翅轮廓内裁剪绘制）
+    ctx.save();
+    ctx.clip();
+    ctx.strokeStyle = 'rgba(84,96,110,0.36)';
+    ctx.lineWidth = 0.45;
+    // 纵脉
+    ctx.beginPath();
+    ctx.moveTo(0, 0); ctx.quadraticCurveTo(dir * L * 0.5, -Wmax * 0.18, dir * L * 0.96, 0.2);
+    ctx.moveTo(0, 0.6); ctx.quadraticCurveTo(dir * L * 0.42, Wmax * 0.32, dir * L * 0.84, Wmax * 0.52);
+    ctx.stroke();
+    // 细横脉
+    ctx.lineWidth = 0.35;
+    ctx.beginPath();
+    for (let u = 0.12; u <= 0.88; u += 0.085){
+      const vx = dir * L * u;
+      ctx.moveTo(vx, -Wmax * 0.6);
+      ctx.lineTo(vx - dir * 1.4, Wmax);
+    }
+    ctx.stroke();
+    ctx.restore();
+
+    // 蜻蜓标志性的深色翅痣（pterostigma，位于前缘近翅尖处）
+    ctx.fillStyle = 'rgba(66,58,56,0.72)';
+    ctx.beginPath();
+    ctx.roundRect(dir > 0 ? L * 0.72 : -L * 0.72 - 4.4, -Wmax * 0.46, 4.4, 1.45, 0.4);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
+  // 先画后翅再画前翅，左右完全对称
+  drawWing(-1, false);
+  drawWing( 1, false);
+  drawWing(-1, true);
+  drawWing( 1, true);
+
+  // ── 5.3 纤细蜷曲的小足（静静冻在胸下）──
+  ctx.strokeStyle = 'rgba(54,58,66,0.52)';
+  ctx.lineWidth = 0.7;
+  ctx.lineCap = 'round';
+  for (const dir of [-1, 1]){
+    ctx.beginPath();
+    ctx.moveTo(dir * 2.2, -7.2); ctx.lineTo(dir * 6.5, -9.8); ctx.lineTo(dir * 7.8, -12.6);
+    ctx.moveTo(dir * 2.4, -4.5); ctx.lineTo(dir * 6.8, -3.2); ctx.lineTo(dir * 8.2, -0.5);
+    ctx.stroke();
+  }
+
+  // ── 5.4 躯干：修长分节腹部 + 紧凑胸部 + 包裹式大复眼头部 ──
+  // 8 节细长渐变腹部（冬日枯琥珀与青灰交融的真实标本色）
+  const segCount = 8;
+  let curY = 0.8;
+  for (let i = 0; i < segCount; i++){
+    const t = i / (segCount - 1);
+    const segLen = i === 0 ? 3.2 : (4.3 - t * 0.8);
+    const segW = lerp(2.2, 1.15, t) + (i === segCount - 2 ? 0.25 : 0);
+    const sg = ctx.createLinearGradient(-segW, curY, segW, curY);
+    sg.addColorStop(0, '#5a5352');
+    sg.addColorStop(0.45, '#3b3c42');
+    sg.addColorStop(1, '#262b32');
+    ctx.fillStyle = sg;
+    ctx.beginPath();
+    ctx.roundRect(-segW, curY, segW * 2, segLen - 0.45, 0.7);
+    ctx.fill();
+    // 节间微亮冰霜细环
+    ctx.fillStyle = 'rgba(208,222,234,0.45)';
+    ctx.fillRect(-segW * 0.82, curY + segLen - 0.65, segW * 1.64, 0.45);
+    curY += segLen;
+  }
+  // 尾部细小双尾须（cerci）
+  ctx.strokeStyle = 'rgba(52,54,60,0.78)';
+  ctx.lineWidth = 0.65;
+  ctx.beginPath();
+  ctx.moveTo(-0.5, curY - 0.4); ctx.lineTo(-1.3, curY + 2.6);
+  ctx.moveTo( 0.5, curY - 0.4); ctx.lineTo( 1.3, curY + 2.6);
+  ctx.stroke();
+
+  // 胸部（合胸）
+  const thG = ctx.createLinearGradient(-3.6, -9, 3.6, 1);
+  thG.addColorStop(0, '#5a5556');
+  thG.addColorStop(0.5, '#393d45');
+  thG.addColorStop(1, '#242931');
+  ctx.fillStyle = thG;
+  ctx.beginPath();
+  ctx.ellipse(0, -4.4, 3.5, 5.4, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // 胸部背脊淡线
+  ctx.strokeStyle = 'rgba(186,202,216,0.34)';
+  ctx.lineWidth = 0.7;
+  ctx.beginPath();
+  ctx.moveTo(0, -8.5); ctx.lineTo(0, -0.5);
+  ctx.stroke();
+
+  // 头部与饱满的左右复眼
+  ctx.fillStyle = '#2d323b';
+  ctx.beginPath();
+  ctx.ellipse(0, -11.4, 3.2, 2.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+  for (const dir of [-1, 1]){
+    const eyeG = ctx.createRadialGradient(dir * 1.5 - 0.4, -12.0, 0.3, dir * 1.7, -11.4, 2.3);
+    eyeG.addColorStop(0, '#728294');
+    eyeG.addColorStop(0.55, '#3a414d');
+    eyeG.addColorStop(1, '#1e242c');
+    ctx.fillStyle = eyeG;
+    ctx.beginPath();
+    ctx.ellipse(dir * 1.85, -11.4, 2.05, 2.35, dir * 0.18, 0, Math.PI * 2);
+    ctx.fill();
+    // 复眼冰面微高光
+    ctx.fillStyle = 'rgba(235,246,255,0.62)';
+    ctx.beginPath();
+    ctx.arc(dir * 1.35 - 0.3, -12.3, 0.55, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // ── 5.5 封冻表层：细冰裂纹 + 冰中微气泡 + 覆在体表的薄霜冰釉 ──
+  // 几条从冰封处向外轻裂的发丝级冰纹
+  ctx.strokeStyle = 'rgba(255,255,255,0.68)';
+  ctx.lineWidth = 0.75;
+  ctx.beginPath();
+  ctx.moveTo(-8, -14); ctx.lineTo(-22, -24); ctx.lineTo(-34, -27);
+  ctx.moveTo(12, -10); ctx.lineTo(28, -18); ctx.lineTo(44, -15);
+  ctx.moveTo(-14, 14); ctx.lineTo(-30, 26);
+  ctx.moveTo(9, 22);   ctx.lineTo(24, 34); ctx.lineTo(36, 37);
+  ctx.stroke();
+
+  // 悬浮在冰里的微小银白气泡
+  const bubbles = [
+    [-16, -12, 1.2], [-22, -2, 0.85], [14, -11, 1.05], [24, 6, 0.9],
+    [-9, 11, 1.35], [7, 16, 0.95], [-4, 24, 0.8], [18, -3, 0.7], [-28, 7, 0.75]
+  ];
+  for (const [bx, by, br] of bubbles){
+    ctx.fillStyle = 'rgba(255,255,255,0.72)';
+    ctx.beginPath();
+    ctx.arc(bx, by, br, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(130,158,184,0.42)';
+    ctx.lineWidth = 0.4;
+    ctx.stroke();
+  }
+
+  // 覆在蜻蜓上方的晶透薄冰釉与斜向玻璃高光（一眼就能看出它被冰封在冰面之下）
+  const glaze = ctx.createLinearGradient(-40, -24, 38, 28);
+  glaze.addColorStop(0, 'rgba(244,250,255,0.22)');
+  glaze.addColorStop(0.38, 'rgba(255,255,255,0.44)');
+  glaze.addColorStop(0.52, 'rgba(224,238,248,0.16)');
+  glaze.addColorStop(1, 'rgba(240,248,254,0.28)');
+  ctx.fillStyle = glaze;
+  ctx.beginPath();
+  ctx.ellipse(0, 2, 46, 32, -0.1, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+/* ══════════════════════════════════════════════════════════════
+   6. 结冰湖面（冰线高光 + 霜斑 + 细裂纹 + 冰封蜻蜓）
+   ══════════════════════════════════════════════════════════════ */
+function buildIceLayer(){
+  const { c, ctx } = makeCanvas(W, H);
+  const rnd = mulberry32(77);
+  const bandH = H * 0.062;
+
+  // 极轻盈清透的冰水冷釉（保留 1:1 倒影的清晰美感，不把倒影闷脏）
+  const waterVeil = ctx.createLinearGradient(0, ICE, 0, H);
+  waterVeil.addColorStop(0, 'rgba(228,239,247,0.20)');
+  waterVeil.addColorStop(0.42, 'rgba(210,227,239,0.16)');
+  waterVeil.addColorStop(0.84, 'rgba(218,233,244,0.28)');
+  waterVeil.addColorStop(1, 'rgba(228,240,248,0.48)');
+  ctx.fillStyle = waterVeil;
+  ctx.fillRect(0, ICE, W, H - ICE);
+
+  // 冰面近岸结霜带
+  const iceBand = ctx.createLinearGradient(0, ICE, 0, ICE + bandH);
+  iceBand.addColorStop(0, 'rgba(255,255,255,0.88)');
+  iceBand.addColorStop(0.32, 'rgba(241,248,252,0.48)');
+  iceBand.addColorStop(1, 'rgba(222,236,245,0)');
+  ctx.fillStyle = iceBand;
+  ctx.fillRect(0, ICE, W, bandH);
+
+  // 最亮的冰水分割镜线
+  ctx.fillStyle = 'rgba(255,255,255,0.92)';
+  ctx.fillRect(0, ICE - 0.8, W, 1.6);
+
+  // 冰线柔光晕
+  const glow = ctx.createRadialGradient(W * 0.5, ICE, 0, W * 0.5, ICE, W * 0.56);
+  glow.addColorStop(0, 'rgba(255,255,255,0.56)');
+  glow.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, ICE - H * 0.014, W, H * 0.028);
+
+  // 轻薄霜雾
+  ctx.save();
+  ctx.filter = `blur(${Math.max(4, H * 0.008)}px)`;
+  for (let i = 0; i < 9; i++){
+    ctx.fillStyle = `rgba(255,255,255,${(0.18 + rnd() * 0.24).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.ellipse(
+      rnd() * W, ICE + rnd() * bandH * 1.15,
+      W * (0.04 + rnd() * 0.09), H * (0.004 + rnd() * 0.007),
+      0, 0, Math.PI * 2
+    );
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // 细短冰裂纹
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255,255,255,0.52)';
+  ctx.lineWidth = 0.85;
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 14; i++){
+    let x = rnd() * W;
+    let y = ICE + 2 + rnd() * (H - ICE) * 0.28;
+    ctx.globalAlpha = 0.20 + rnd() * 0.36;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    const nseg = 2 + ((rnd() * 4) | 0);
+    for (let j = 0; j < nseg; j++){
+      x += (rnd() - 0.5) * W * 0.048;
+      y += (rnd() - 0.35) * bandH * 0.42;
+      ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // 把静止的《情书》冰封蜻蜓直接封绘在冰层之中
+  drawFrozenDragonfly(ctx);
+
+  iceBuf = c;
+}
+
+/* ══════════════════════════════════════════════════════════════
+   7. 世界渲染（1:1 等比例对称水镜倒影 + 实时轻摆 + 冰面呼吸微光）
+   ══════════════════════════════════════════════════════════════ */
+let mx = 0, my = 0, tmx = 0, tmy = 0;
+
+function renderWorld(t){
+  wCtx.clearRect(0, 0, W, H);
+
+  // 1) 水上：雪山 + 柔雾林带 + 雪原
+  wCtx.drawImage(bgBuf, 0, 0, W, H);
+
+  // 2) 水下：1:1 等比例纯镜面倒影（scale(1, -1)，完全保留古樱与主角的修长优美比例！）
+  wCtx.save();
+  wCtx.beginPath();
+  wCtx.rect(0, ICE, W, H - ICE);
+  wCtx.clip();
+
+  wCtx.save();
+  wCtx.translate(-mx * 3.8, ICE - my * 1.6);
+  wCtx.scale(1, -1); // 严格 1:1 等比例镜像，绝不压扁变形
+  wCtx.globalAlpha = 0.74;
+  wCtx.filter = `blur(${Math.max(0.85, H * 0.0011)}px)`;
+  wCtx.drawImage(reflectBuf, 0, 0, reflectBuf.width, reflectBuf.height, 0, -ICE, W, ICE);
+  wCtx.restore();
+
+  // 仅在画面最底部极温柔地融进冰雾，保持整棵 1:1 倒影樱花树清晰完整
+  const refFade = wCtx.createLinearGradient(0, ICE, 0, H);
+  refFade.addColorStop(0, 'rgba(224,236,245,0)');
+  refFade.addColorStop(0.76, 'rgba(224,236,245,0.08)');
+  refFade.addColorStop(0.94, 'rgba(228,239,247,0.44)');
+  refFade.addColorStop(1, 'rgba(232,242,249,0.72)');
+  wCtx.fillStyle = refFade;
+  wCtx.fillRect(0, ICE, W, H - ICE);
+  wCtx.restore();
+
+  // 3) 水上：中央满开樱花树（绕根部轻柔微摆）
+  const swayAngle = Math.sin(t * 0.42) * 0.0048 + Math.sin(t * 0.95) * 0.0015;
+  wCtx.save();
+  wCtx.translate(TREE_X, TREE_Y);
+  wCtx.rotate(swayAngle);
+  wCtx.translate(-TREE_X, -TREE_Y);
+  wCtx.drawImage(treeBuf, 0, 0, W, H);
+  wCtx.restore();
+
+  // 4) 水上：树下《情书》主角
+  wCtx.drawImage(figBuf, 0, 0, W, H);
+
+  // 5) 冰面霜层、细裂纹与静止的冰封蜻蜓
+  wCtx.drawImage(iceBuf, 0, 0, W, H);
+
+  // 6) 冰面呼吸微光
+  const sheenOp = 0.20 + 0.18 * (0.5 + 0.5 * Math.sin(t * 0.52));
+  wCtx.save();
+  wCtx.filter = `blur(${Math.max(8, H * 0.014)}px)`;
+  wCtx.fillStyle = `rgba(255,255,255,${sheenOp.toFixed(3)})`;
+  wCtx.beginPath();
+  wCtx.ellipse(W * 0.46, ICE + H * 0.020, W * 0.30, H * 0.014, 0, 0, Math.PI * 2);
+  wCtx.fill();
+  wCtx.restore();
+}
+
+/* ══════════════════════════════════════════════════════════════
+   8. 樱吹雪 + 细雪粒子系统（清晰缺口樱瓣 + 3D翻飞 + 1:1 镜面瓣影）
+   ══════════════════════════════════════════════════════════════ */
+const snows = [];
+const petals = [];
+let tSnow = 0, tPetal = 0;
+let windGust = 0, nextGustIn = 3.2;
+
+const PETAL_PALETTES = [
+  ['#fff5f8', '#f5cedb', '#dc9fb3', 'rgba(196,126,149,0.34)'],
+  ['#fce9f0', '#edb9ca', '#cf8ea4', 'rgba(184,114,138,0.36)'],
+  ['#f9dfe8', '#e3a6ba', '#c37f96', 'rgba(174,104,128,0.38)'],
+  ['#fff9fb', '#f2c8d6', '#d896ac', 'rgba(192,122,146,0.32)']
+];
+
+function spawnSnow(randomY){
+  const depth = Math.random();
+  snows.push({
+    x: Math.random() * W,
+    y: randomY ? Math.random() * H : -10,
+    r: 0.65 + depth * 1.4,
+    vy: 14 + depth * 22,
+    vx: 4 + depth * 8,
+    ph: Math.random() * Math.PI * 2,
+    amp: 8 + depth * 16,
+    a: 0.38 + depth * 0.42
+  });
+}
+
+function spawnPetal(opts = {}){
+  const fromCanopy = opts.fromCanopy ?? (canopySources.length > 0 && Math.random() < 0.72);
+  const isBokeh = opts.bokeh ?? (!fromCanopy && Math.random() < 0.14);
+
+  let x, y;
+  if (opts.x != null && opts.y != null){
+    x = opts.x; y = opts.y;
+  } else if (fromCanopy && canopySources.length){
+    const src = canopySources[(Math.random() * canopySources.length) | 0];
+    x = src.x + (Math.random() - 0.5) * 32;
+    y = src.y + (Math.random() - 0.5) * 20;
+  } else {
+    x = Math.random() * (W * 1.18) - W * 0.12;
+    y = opts.randomY ? Math.random() * (ICE * 1.02) : -16 - Math.random() * 26;
+  }
+
+  const depth = isBokeh ? (1.42 + Math.random() * 0.50) : (0.68 + Math.random() * 0.66);
+  const size = (isBokeh ? 8.6 : 5.1) * depth;
+
+  petals.push({
+    x, y,
+    size,
+    bokeh: isBokeh,
+    pal: PETAL_PALETTES[(Math.random() * PETAL_PALETTES.length) | 0],
+    vx: (14 + Math.random() * 24) * depth,
+    vy: (15 + Math.random() * 20) * depth,
+    rot: Math.random() * Math.PI * 2,
+    vr: (Math.random() - 0.5) * 2.4,
+    flip: Math.random() * Math.PI * 2,
+    vflip: 1.5 + Math.random() * 2.3,
+    sway: Math.random() * Math.PI * 2,
+    vsway: 1.0 + Math.random() * 1.4,
+    swayAmp: 14 + Math.random() * 22,
+    life: 0,
+    maxAlpha: isBokeh ? (0.34 + Math.random() * 0.20) : (0.82 + Math.random() * 0.16),
+    landed: false,
+    landFade: 1
+  });
+}
+
+function drawNotchedPetal(ctx, x, y, size, rot, flipCos, pal, alpha, isBokeh){
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  const scaleY = 0.26 + 0.74 * Math.abs(flipCos);
+  ctx.scale(1, scaleY);
+  ctx.globalAlpha = alpha;
+
+  if (isBokeh){
+    ctx.filter = 'blur(2.4px)';
+    const g = ctx.createLinearGradient(-size, 0, size, 0);
+    g.addColorStop(0, pal[2]);
+    g.addColorStop(0.5, pal[1]);
+    g.addColorStop(1, pal[0]);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(-size * 0.96, 0);
+    ctx.bezierCurveTo(-size * 0.56, -size * 0.72, size * 0.36, -size * 0.78, size * 0.98, -size * 0.26);
+    ctx.lineTo(size * 0.66, 0);
+    ctx.lineTo(size * 0.98, size * 0.26);
+    ctx.bezierCurveTo(size * 0.36, size * 0.78, -size * 0.56, size * 0.72, -size * 0.96, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
+
+  const g = ctx.createLinearGradient(-size, 0, size, 0);
+  g.addColorStop(0, pal[2]);
+  g.addColorStop(0.45, pal[1]);
+  g.addColorStop(1, pal[0]);
+  ctx.fillStyle = g;
+
+  ctx.beginPath();
+  ctx.moveTo(-size * 0.96, 0);
+  ctx.bezierCurveTo(-size * 0.56, -size * 0.72, size * 0.36, -size * 0.78, size * 0.98, -size * 0.26);
+  ctx.lineTo(size * 0.66, 0);
+  ctx.lineTo(size * 0.98, size * 0.26);
+  ctx.bezierCurveTo(size * 0.36, size * 0.78, -size * 0.56, size * 0.72, -size * 0.96, 0);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = pal[3];
+  ctx.lineWidth = 0.65;
+  ctx.stroke();
+
+  if (flipCos > 0.62){
+    ctx.fillStyle = 'rgba(255,255,255,0.32)';
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function triggerBreezeBurst(count, originX, originY){
+  windGust = Math.min(2.3, windGust + 1.15);
+  for (let i = 0; i < count; i++){
+    if (originX != null){
+      spawnPetal({
+        x: originX + (Math.random() - 0.5) * 95,
+        y: originY + (Math.random() - 0.5) * 65,
+        fromCanopy: false
+      });
+    } else {
+      spawnPetal({ fromCanopy: true });
+    }
+  }
+}
+
+function stepFx(dt, t){
+  nextGustIn -= dt;
+  if (nextGustIn <= 0){
+    nextGustIn = 3.8 + Math.random() * 4.0;
+    triggerBreezeBurst(8 + ((Math.random() * 6) | 0));
+  }
+  windGust *= Math.exp(-0.62 * dt);
+  const windX = 16 + Math.sin(t * 0.36) * 11 + windGust * 30 + mx * 16;
+
+  tSnow += dt;
+  while (tSnow > 0.038){
+    tSnow -= 0.038;
+    if (snows.length < 140) spawnSnow(false);
+  }
+
+  tPetal += dt;
+  const petalInterval = 0.13;
+  while (tPetal > petalInterval){
+    tPetal -= petalInterval;
+    if (petals.length < 94) spawnPetal();
+  }
+
+  fCtx.clearRect(0, 0, W, H);
+
+  // 1) 细雪
+  for (let i = snows.length - 1; i >= 0; i--){
+    const s = snows[i];
+    s.y += s.vy * dt;
+    s.x += (s.vx + windX * 0.16) * dt;
+    s.ph += dt * 0.9;
+    const dx = s.x + Math.sin(s.ph) * s.amp;
+    if (s.y > H + 10){ snows.splice(i, 1); continue; }
+    if (dx > W + 16) s.x -= W + 32;
+    else if (dx < -16) s.x += W + 32;
+
+    fCtx.fillStyle = `rgba(255,255,255,${s.a.toFixed(2)})`;
+    fCtx.beginPath();
+    fCtx.arc(dx, s.y, s.r, 0, Math.PI * 2);
+    fCtx.fill();
+  }
+
+  // 2) 樱花瓣 + 1:1 镜面花瓣倒影
+  for (let i = petals.length - 1; i >= 0; i--){
+    const p = petals[i];
+    p.life += dt;
+
+    if (!p.landed){
+      p.sway += p.vsway * dt;
+      p.flip += p.vflip * dt;
+      p.rot += (p.vr + windGust * 0.85) * dt;
+      p.x += (p.vx + windX * (p.bokeh ? 0.9 : 0.65) + Math.sin(p.sway) * p.swayAmp) * dt;
+      p.y += (p.vy + Math.cos(p.sway * 0.8) * 4.8) * dt;
+
+      if (!p.bokeh && p.y >= ICE + (p.size * 1.1)){
+        p.landed = true;
+        p.vy *= 0.12;
+        p.vx *= 0.25;
+      }
+    } else {
+      p.x += (p.vx + windX * 0.12) * dt;
+      p.y += p.vy * dt;
+      p.landFade -= dt * 0.55;
+    }
+
+    if (p.landFade <= 0.01 || p.y > H + 34 || p.x < -70 || p.x > W + 70){
+      petals.splice(i, 1);
+      continue;
+    }
+
+    const introFade = Math.min(1, p.life * 2.5);
+    const alpha = p.maxAlpha * introFade * p.landFade;
+    const flipCos = Math.cos(p.flip);
+
+    // 1:1 镜面花瓣倒影（与 1:1 树影保持一致）
+    if (!p.bokeh && p.y < ICE && p.y > ICE - H * 0.36){
+      const distToIce = ICE - p.y;
+      const refY = ICE + distToIce;
+      const refAlpha = alpha * 0.34 * Math.max(0, 1 - distToIce / (H * 0.36));
+      if (refAlpha > 0.025 && refY < H - 10){
+        drawNotchedPetal(fCtx, p.x - mx * 3.5, refY, p.size * 0.96, -p.rot, flipCos, p.pal, refAlpha, false);
+      }
+    }
+
+    drawNotchedPetal(fCtx, p.x, p.y, p.size, p.rot, flipCos, p.pal, alpha, p.bokeh);
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════
+   9. 交互：轻柔视差 + 点击吹起一阵樱吹雪
+   ══════════════════════════════════════════════════════════════ */
+addEventListener('mousemove', e => {
+  tmx = (e.clientX / W - 0.5) * 2;
+  tmy = (e.clientY / H - 0.5) * 2;
+  const isMob = W < 860;
+  const dfX = W * (isMob ? 0.18 : 0.215);
+  const dfY = ICE + H * (isMob ? 0.068 : 0.185);
+  document.body.style.cursor = Math.hypot(e.clientX - dfX, e.clientY - dfY) < 52 ? 'pointer' : 'default';
+});
+addEventListener('mouseleave', () => { tmx = 0; tmy = 0; });
+
+let divingOut = false;
+function enterGarden(originX, originY){
+  if (divingOut) return;
+  divingOut = true;
+  triggerBreezeBurst(32, originX || TREE_X, originY || (ICE - H * 0.14));
+  document.body.classList.add('leaving');
+  sceneEl.classList.add('diving');
+  const veil = $('#veil');
+  if (veil) veil.classList.add('on');
+  setTimeout(() => { location.href = 'index.html?from=home'; }, 700);
+}
+
+const ctaEl = $('#hero .cta');
+if (ctaEl){
+  ctaEl.addEventListener('click', e => {
+    e.preventDefault();
+    enterGarden(TREE_X, ICE - H * 0.14);
+  });
+}
+
+addEventListener('click', e => {
+  if (e.target.closest('a')) return;
+  const isMob = W < 860;
+  const dfX = W * (isMob ? 0.18 : 0.215);
+  const dfY = ICE + H * (isMob ? 0.068 : 0.185);
+  if (Math.hypot(e.clientX - dfX, e.clientY - dfY) < 52){
+    enterGarden(dfX, dfY);
+    return;
+  }
+  triggerBreezeBurst(12, e.clientX, e.clientY);
+});
+
+function stepParallax(dt){
+  mx = lerp(mx, tmx, 1 - Math.exp(-2.6 * dt));
+  my = lerp(my, tmy, 1 - Math.exp(-2.6 * dt));
+  const hero = $('#hero');
+  if (hero && W >= 860){
+    hero.style.transform = `translate(${(mx * 3.2).toFixed(2)}px, ${(my * 2.0).toFixed(2)}px)`;
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════
+   10. 初始化与主循环
+   ══════════════════════════════════════════════════════════════ */
+function sizeCanvases(){
+  const rect = sceneEl.getBoundingClientRect();
+  W = Math.max(1, Math.round(rect.width || document.documentElement.clientWidth || innerWidth));
+  H = Math.max(1, Math.round(rect.height || document.documentElement.clientHeight || innerHeight));
+  DPR = Math.min(2, devicePixelRatio || 1);
+  // 50/50 黄金水镜对称线（窄屏略微上移给底部文案留白）
+  ICE = Math.round(H * (W < 860 ? 0.44 : 0.505));
+
+  for (const cv of [worldCanvas, fxCanvas]){
+    cv.width = Math.round(W * DPR);
+    cv.height = Math.round(H * DPR);
+  }
+  wCtx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  fCtx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+
+function seedInitialParticles(){
+  snows.length = 0;
+  petals.length = 0;
+
+  for (let i = 0; i < 82; i++) spawnSnow(true);
+
+  for (let i = 0; i < 58; i++){
+    const isBokeh = i >= 51;
+    const fromCanopy = !isBokeh && i < 36;
+    spawnPetal({ randomY: !fromCanopy, fromCanopy, bokeh: isBokeh });
+    const p = petals[petals.length - 1];
+    p.life = 2.0;
+    if (fromCanopy){
+      const drift = Math.random();
+      p.x += drift * W * 0.34 - W * 0.06;
+      p.y += drift * (ICE - p.y) * 0.90;
+    } else if (isBokeh){
+      p.y = Math.random() * H * 0.85;
+    }
+  }
+}
+
+function boot(){
+  sizeCanvases();
+  buildBackground();
+  buildSakuraTree();
+  buildProtagonist();
+  buildReflectionSource();
+  buildIceLayer();
+  seedInitialParticles();
+
+  renderWorld(0);
+  stepFx(0, 0);
+}
+
+boot();
+
+const STILL = location.search.includes('still');
+const FROM_GARDEN = new URLSearchParams(location.search).get('from') === 'garden';
+if (FROM_GARDEN && !STILL){
+  const veil = $('#veil');
+  if (veil){
+    veil.style.transition = 'none';
+    veil.classList.add('on');
+    sceneEl.classList.add('returning');
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        veil.style.transition = '';
+        veil.classList.add('slow');
+        veil.classList.remove('on');
+        sceneEl.classList.remove('returning');
+        triggerBreezeBurst(14, TREE_X, ICE - H * 0.16);
+      });
+    });
+    if (history.replaceState) history.replaceState(null, '', location.pathname);
+  }
+}
+[['#mark', 260], ['#hero', 780], ['#poem', 1200], ['#credit', 1800]].forEach(([sel, delay]) => {
+  const el = $(sel);
+  if (!el || STILL) return;
+  el.style.opacity = '0';
+  setTimeout(() => {
+    el.style.transition = 'opacity 1.8s cubic-bezier(.16,.9,.3,1)';
+    el.style.opacity = '1';
+  }, FROM_GARDEN ? Math.max(120, delay - 240) : delay);
+});
+
+let lastNow = performance.now();
+let simTime = 0;
+function loop(now){
+  let dt = (now - lastNow) / 1000;
+  lastNow = now;
+  dt = Math.min(dt, 0.05);
+  simTime += dt;
+  stepParallax(dt);
+  renderWorld(simTime);
+  stepFx(dt, simTime);
+  requestAnimationFrame(loop);
+}
+
+let resizeTimer = null;
+addEventListener('resize', () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    boot();
+    if (STILL){
+      for (let i = 0; i < 90; i++){
+        simTime += 1 / 60;
+        stepFx(1 / 60, simTime);
+      }
+      renderWorld(simTime);
+    }
+  }, 80);
+});
+
+if (STILL){
+  for (let i = 0; i < 120; i++){
+    simTime += 1 / 60;
+    stepParallax(1 / 60);
+    stepFx(1 / 60, simTime);
+  }
+  renderWorld(simTime);
+} else {
+  requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

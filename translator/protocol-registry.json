@@ -1,0 +1,41 @@
+{
+  "imperative": {
+    "protocol": "imperative",
+    "revision": "translator-v1.2.1",
+    "prompt": "baselines/v1.2.1/system-prompt.txt",
+    "contract": "baselines/v1.2.1/output-contract.json",
+    "examples": null,
+    "sha256": "f658244df9464f2defb9b3d6d8d5b107c4027722004c7f0e3f8039c45405b2e5",
+    "files": {
+      "baselines/v1.2.1/system-prompt.txt": "49820a3e9ecc7083c77250a22bbb63516c82fb9415838f12b4b9d88fe604d86c",
+      "baselines/v1.2.1/output-contract.json": "bd464ad5cb7af6fcc65f566bd62ec1fc7c9969aa0a2bcc92bd7b1dc6c85f8f8a"
+    }
+  },
+  "declarative": {
+    "protocol": "declarative",
+    "revision": "translator-v1.3.2",
+    "prompt": "system-prompt-v132.txt",
+    "contract": "ir-schema.json",
+    "examples": null,
+    "sha256": "7d0bc15a463297d01943084d0c259b1b061a27a2ad0e0a28a379917851121baf",
+    "files": {
+      "system-prompt-v132.txt": "f2a2028e6d039cba0fee1a1fb2c153594ddc8306801d1efc95d5cc7587ca9cc2",
+      "ir-schema.json": "c1b6e72546b1e0fa907f8032d545d3f2e5f5ea5e3a9141c9e2db2fedf2a667d4"
+    },
+    "compiler_revision": "compiler-v1.3.2"
+  },
+  "declarative_fewshot": {
+    "protocol": "declarative",
+    "revision": "translator-v1.3.2-fewshot6",
+    "prompt": "system-prompt-v132.txt",
+    "contract": "ir-schema.json",
+    "examples": "few-shots-v132.json",
+    "sha256": "00691d93471485735858518439084b4112820ed54262288fa0c6d5ef4a069aef",
+    "files": {
+      "system-prompt-v132.txt": "f2a2028e6d039cba0fee1a1fb2c153594ddc8306801d1efc95d5cc7587ca9cc2",
+      "ir-schema.json": "c1b6e72546b1e0fa907f8032d545d3f2e5f5ea5e3a9141c9e2db2fedf2a667d4",
+      "few-shots-v132.json": "a85126c9230743c8eba816a240ee9791eae3640a7ca82a3b4dc62db89af68e31"
+    },
+    "compiler_revision": "compiler-v1.3.2"
+  }
+}
